@@ -91,20 +91,24 @@ async fn window_pinned(window: WebviewWindow, state: State<'_, AppData>) -> Resu
         .pinned(window.label())
 }
 
+fn apply_window_pin(window: &WebviewWindow, pinned: bool) -> tauri::Result<()> {
+    window.set_always_on_top(pinned)?;
+    #[cfg(target_os = "macos")]
+    window.set_visible_on_all_workspaces(pinned)?;
+    Ok(())
+}
+
 #[tauri::command]
 async fn toggle_window_pin(
     window: WebviewWindow,
     state: State<'_, AppData>,
 ) -> Result<bool, String> {
-    let mut pinned = state
+    let pinned = !state
         .0
         .lock()
         .map_err(|error| error.to_string())?
         .pinned(window.label())?;
-    pinned = !pinned;
-    window
-        .set_always_on_top(pinned)
-        .map_err(|error| error.to_string())?;
+    apply_window_pin(&window, pinned).map_err(|error| error.to_string())?;
     state
         .0
         .lock()
@@ -167,6 +171,23 @@ fn request_quit(app: &AppHandle) {
     let _ = app.emit("suechup:quit", ());
 }
 
+#[cfg(target_os = "macos")]
+fn menu_bar_icon(retina: bool) -> Result<tray_icon::Icon, tray_icon::BadIcon> {
+    // Tauri's Image drops PNG density. Keep both templates at 18 points.
+    let (image, scale) = if retina {
+        (tauri::include_image!("icons/SuechupTemplate@2x.png"), 2.0)
+    } else {
+        (tauri::include_image!("icons/SuechupTemplate.png"), 1.0)
+    };
+    tray_icon::Icon::from_rgba_with_scale(
+        image.rgba().to_vec(),
+        image.width(),
+        image.height(),
+        scale,
+    )
+}
+
+#[cfg(not(target_os = "macos"))]
 fn tray_icon() -> tauri::image::Image<'static> {
     let mut pixels = vec![0u8; 18 * 18 * 4];
     for y in 2..16 {
@@ -251,7 +272,7 @@ pub fn run() {
                             (position.y as f64 + (64.0 + y_offset) * scale) as i32,
                         ))?;
                     }
-                    window.set_always_on_top(database.pinned(label)?)?;
+                    apply_window_pin(&window, database.pinned(label)?)?;
                 }
             }
             app.manage(AppData(Mutex::new(database)));
@@ -279,11 +300,10 @@ pub fn run() {
                 ],
             )?;
             let tray = tauri::tray::TrayIconBuilder::new();
-            #[cfg(target_os = "macos")]
-            let tray = tray.icon_templated(tray_icon());
             #[cfg(not(target_os = "macos"))]
             let tray = tray.icon(tray_icon());
-            tray.tooltip("Suechup")
+            let _tray = tray
+                .tooltip("Suechup")
                 .menu(&tray_menu)
                 .on_menu_event(|app, event| match event.id.as_ref() {
                     "show-all" => show_all(app),
@@ -301,6 +321,10 @@ pub fn run() {
                 .build(app)?;
             #[cfg(target_os = "macos")]
             {
+                let retina = monitors.iter().any(|screen| screen.scale_factor() > 1.0);
+                let icon = menu_bar_icon(retina)?;
+                _tray.with_inner_tray_icon(move |inner| inner.set_icon_templated(Some(icon)))??;
+
                 let app_menu = Submenu::with_items(
                     app,
                     "Suechup",

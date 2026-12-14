@@ -26,4 +26,7 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run build
+      - name: Check TODO notices in Edge
+        if: runner.os == 'Windows'
+        run: npm run test:layout
       - run: npm run desktop:test -- --locked --features release-updater

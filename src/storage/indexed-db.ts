@@ -4,6 +4,7 @@ const STORE = 'documents';
 
 export class IndexedDbStorage implements NoteStorage {
   private database?: Promise<IDBDatabase>;
+  private firstRun = false;
   private tail: Promise<void> = Promise.resolve();
 
   constructor(private readonly name = 'suechup-editor-v1') {}
@@ -11,7 +12,11 @@ export class IndexedDbStorage implements NoteStorage {
   private open(): Promise<IDBDatabase> {
     return this.database ??= new Promise((resolve, reject) => {
       const request = indexedDB.open(this.name, 1);
-      request.onupgradeneeded = () => request.result.createObjectStore(STORE, { keyPath: 'id' });
+      this.firstRun = false;
+      request.onupgradeneeded = event => {
+        this.firstRun = event.oldVersion === 0;
+        request.result.createObjectStore(STORE, { keyPath: 'id' });
+      };
       request.onsuccess = () => {
         const database = request.result;
         database.onversionchange = () => { database.close(); this.database = undefined; };
@@ -37,7 +42,7 @@ export class IndexedDbStorage implements NoteStorage {
         const request = store.get(id);
         let document: NoteDocument;
         request.onsuccess = () => {
-          document = request.result ?? { id, text: initialText, updatedAt: new Date().toISOString() };
+          document = request.result ?? { id, text: this.firstRun ? initialText : '', updatedAt: new Date().toISOString() };
           if (!request.result) store.put(document);
         };
         transaction.oncomplete = () => resolve(document);

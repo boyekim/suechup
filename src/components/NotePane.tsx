@@ -1,19 +1,22 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { CalendarDays, ListTodo, Pin, PinOff, RotateCw, X } from 'lucide-react';
 import { createNoteEditor, type NoteEditor } from '../editor/create-editor';
+import { firstRunNote } from '../first-run';
 import type { LineAction, NoteStorage, PaneId, SaveStatus } from '../types';
 
 interface Props {
   pane: PaneId;
-  initialText: string;
   storage: NoteStorage;
   onReady(pane: PaneId, editor: NoteEditor | null): void;
   onChange(): void;
   onAction(action: LineAction): void;
   desktop?: { busy: boolean; pinned: boolean; onHide(): void; onPin(): void };
+  notice?: ReactNode;
 }
 
 const labels = { saved: '저장됨', saving: '저장 중', loading: '불러오는 중', error: '저장 실패' };
+const mac = navigator.userAgent.includes('Macintosh');
+const pinLabel = mac ? '모든 데스크탑에서 항상 위에 표시' : '항상 위에 표시';
 
 export function NotePane(props: Props) {
   const parent = useRef<HTMLDivElement>(null);
@@ -22,10 +25,12 @@ export function NotePane(props: Props) {
   callbacks.current = props;
   const [status, setStatus] = useState<SaveStatus>('loading');
   const [loadError, setLoadError] = useState(false);
+  const desktop = !!props.desktop;
 
   useEffect(() => {
     let cancelled = false;
-    void props.storage.load(props.pane, props.initialText).then(document => {
+    const initialText = firstRunNote(props.pane, { desktop, mac });
+    void props.storage.load(props.pane, initialText).then(document => {
       if (cancelled || !parent.current) return;
       editor.current = createNoteEditor({
         parent: parent.current, pane: props.pane, text: document.text, storage: props.storage,
@@ -41,7 +46,7 @@ export function NotePane(props: Props) {
       editor.current?.destroy();
       editor.current = null;
     };
-  }, [props.pane, props.storage, props.initialText]);
+  }, [props.pane, props.storage, desktop]);
 
   return <section className={`note note-${props.pane}`} aria-label={`${props.pane.toUpperCase()} 포스트잇`}>
     <header className={`note-header ${props.desktop ? 'draggable-header' : ''}`} data-tauri-drag-region={props.desktop ? true : undefined}>
@@ -50,11 +55,15 @@ export function NotePane(props: Props) {
         <span className={`save-status status-${status}`} aria-live="polite">{props.desktop?.busy ? '처리 중' : labels[status]}</span>
         {status === 'error' && !loadError && <button className="icon-button" aria-label="다시 저장" onClick={() => { void editor.current?.flush().catch(() => {}); }}><RotateCw size={14} /></button>}
         <button className="icon-button checklist-button" aria-label={`${props.pane.toUpperCase()} 체크리스트 전환`} title="체크리스트 · Ctrl/⌘ + Shift + 9" disabled={!editor.current || props.desktop?.busy} onClick={() => editor.current?.toggleChecklist()}><ListTodo size={17} strokeWidth={1.6} /></button>
-        {props.desktop && <><button className="icon-button pin-button" aria-label="항상 위에 표시" aria-pressed={props.desktop.pinned} title="항상 위에 표시" onClick={props.desktop.onPin}>{props.desktop.pinned ? <Pin size={14}/> : <PinOff size={14}/>}</button><button className="icon-button" aria-label="포스트잇 숨기기" title="저장 후 숨기기" disabled={props.desktop.busy} onClick={props.desktop.onHide}><X size={15}/></button></>}
+        {props.desktop && <>
+          <button className="icon-button pin-button" aria-label={pinLabel} aria-pressed={props.desktop.pinned} title={pinLabel} onClick={props.desktop.onPin}>{props.desktop.pinned ? <Pin size={14}/> : <PinOff size={14}/>}</button>
+          <button className="icon-button" aria-label="포스트잇 숨기기" title="저장 후 숨기기" disabled={props.desktop.busy} onClick={props.desktop.onHide}><X size={15}/></button>
+        </>}
       </div>
     </header>
     <div className="editor-mount" ref={parent} />
     {loadError && <div className="load-error" role="alert">메모를 불러오지 못했어요. 창을 새로고침해서 다시 시도해주세요.</div>}
+    {props.notice}
     {props.pane === 'todo' && <footer className="note-footer"><button className="date-button" disabled={!editor.current || props.desktop?.busy} onClick={() => editor.current?.insertToday()}><CalendarDays size={14} strokeWidth={1.6} />오늘 날짜 추가하기</button></footer>}
   </section>;
 }

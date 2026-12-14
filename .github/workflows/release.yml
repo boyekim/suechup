@@ -11,6 +11,18 @@ on:
         description: '앱에서 보여줄 변경 사항'
         required: true
         type: string
+      mac:
+        description: 'Mac (Apple Silicon · Intel) 업데이트'
+        type: boolean
+        default: false
+      windows:
+        description: 'Windows (x64) 업데이트'
+        type: boolean
+        default: false
+      linux:
+        description: 'Linux (x64 AppImage) 업데이트'
+        type: boolean
+        default: false
 
 concurrency:
   group: suechup-release
@@ -21,11 +33,16 @@ permissions:
 
 env:
   VERSION: ${{ inputs.version }}
+  RELEASE_MAC: ${{ inputs.mac }}
+  RELEASE_WINDOWS: ${{ inputs.windows }}
+  RELEASE_LINUX: ${{ inputs.linux }}
 
 jobs:
   validate:
     if: github.ref == 'refs/heads/main' && github.repository == 'boyekim/suechup'
     runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -34,6 +51,7 @@ jobs:
         with:
           node-version: 24
       - name: Check version and existing releases
+        id: plan
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -46,14 +64,7 @@ jobs:
     environment: release
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - os: macos-latest
-            target: universal-apple-darwin
-            bundles: app,dmg
-          - os: windows-latest
-            target: x86_64-pc-windows-msvc
-            bundles: nsis
+      matrix: ${{ fromJSON(needs.validate.outputs.matrix) }}
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -67,6 +78,11 @@ jobs:
           node-version: 24
       - run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
         if: runner.os == 'macOS'
+      - name: Install Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf libfuse2 xdg-utils
       - run: npm ci
       - run: npm test
       - run: npm run desktop:test -- --locked --features release-updater
@@ -81,12 +97,24 @@ jobs:
         run: |
           test -n "$TAURI_SIGNING_PRIVATE_KEY"
           node scripts/desktop.mjs bundle --ci --features release-updater --target ${{ matrix.target }} --bundles ${{ matrix.bundles }} --config release.config.json
-      - name: Verify the universal Mac app
+      - name: Package and verify the Mac installer
         if: runner.os == 'macOS'
         run: |
-          app=src-tauri/target/universal-apple-darwin/release/bundle/macos/Suechup.app
-          codesign --verify --deep --strict "$app"
-          lipo "$app/Contents/MacOS/suechup" -verify_arch arm64 x86_64
+          bundle=src-tauri/target/universal-apple-darwin/release/bundle
+          dmg="$bundle/dmg/Suechup-Mac.dmg"
+          python3 -m venv "$RUNNER_TEMP/dmg"
+          python="$RUNNER_TEMP/dmg/bin/python"
+          "$python" -m pip install --only-binary=:all: --require-hashes -r src-tauri/dmg/requirements.txt
+          "$python" src-tauri/dmg/build.py "$bundle/macos/Suechup.app" "$dmg"
+
+          volume=$(mktemp -d)
+          hdiutil attach -readonly -nobrowse -noautoopen -mountpoint "$volume" "$dmg"
+          trap 'hdiutil detach "$volume"' EXIT
+          test -s "$volume/.DS_Store"
+          test -s "$volume/.background.tiff"
+          test "$(readlink "$volume/Applications")" = /Applications
+          codesign --verify --deep --strict "$volume/Suechup.app"
+          lipo "$volume/Suechup.app/Contents/MacOS/suechup" -verify_arch arm64 x86_64
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: signed-${{ matrix.target }}
@@ -96,6 +124,7 @@ jobs:
             src-tauri/target/${{ matrix.target }}/release/bundle/dmg/*.dmg
             src-tauri/target/${{ matrix.target }}/release/bundle/macos/*.app.tar.gz*
             src-tauri/target/${{ matrix.target }}/release/bundle/nsis/*-setup.exe*
+            src-tauri/target/${{ matrix.target }}/release/bundle/appimage/*.AppImage*
 
   draft:
     needs: build
@@ -113,7 +142,13 @@ jobs:
         with:
           pattern: signed-*
           path: bundles
-      - name: Assemble and check both platforms
+      - name: Fetch published update manifests and installers
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download --dir previous --pattern 'latest*.json' \
+            --pattern 'Suechup-Mac.dmg' --pattern 'Suechup-Windows-setup.exe' --pattern 'Suechup-Linux.AppImage'
+      - name: Assemble selected updates and keep other platforms at their published versions
         env:
           NOTES: ${{ inputs.notes }}
         run: node scripts/release.mjs assemble

@@ -21,6 +21,7 @@ pub struct Geometry {
 
 pub struct Database {
     connection: Connection,
+    first_run: bool,
 }
 
 pub fn valid_pane(pane: &str) -> Result<(), String> {
@@ -111,12 +112,22 @@ impl Database {
             CREATE TABLE IF NOT EXISTS window_geometry (id TEXT PRIMARY KEY, x INTEGER NOT NULL, y INTEGER NOT NULL, width INTEGER NOT NULL, height INTEGER NOT NULL);
             CREATE TABLE IF NOT EXISTS preferences (id TEXT PRIMARY KEY, pinned INTEGER NOT NULL DEFAULT 0);
             PRAGMA user_version=1;").map_err(|error| error.to_string())?;
-        Ok(Self { connection })
+        Ok(Self {
+            connection,
+            first_run: version == 0,
+        })
     }
 
     pub fn load(&self, id: &str, initial_text: &str) -> Result<Document, String> {
         valid_pane(id)?;
-        self.connection.execute("INSERT OR IGNORE INTO notes (id,text,revision,updated_at) VALUES (?1,?2,0,strftime('%Y-%m-%dT%H:%M:%fZ','now'))", params![id,initial_text]).map_err(|error| error.to_string())?;
+        let text = if self.first_run { initial_text } else { "" };
+        self.connection
+            .execute(
+                "INSERT OR IGNORE INTO notes (id,text,revision,updated_at)
+                 VALUES (?1,?2,0,strftime('%Y-%m-%dT%H:%M:%fZ','now'))",
+                params![id, text],
+            )
+            .map_err(|error| error.to_string())?;
         read(&self.connection, id)
     }
 
@@ -257,6 +268,25 @@ mod tests {
         Database::initialize(Connection::open_in_memory().unwrap()).unwrap()
     }
     #[test]
+    fn first_run_guides_do_not_return_after_clearing_all_panes() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("notes.db");
+        let panes = ["inbox", "notes", "todo"];
+        {
+            let mut db = Database::open(&path).unwrap();
+            for id in panes {
+                let first = db.load(id, "처음 안내").unwrap();
+                assert_eq!(first.text, "처음 안내");
+                db.save(id, "", first.revision).unwrap();
+                assert_eq!(db.load(id, "처음 안내").unwrap().text, "");
+            }
+        }
+        let db = Database::open(&path).unwrap();
+        for id in panes {
+            assert_eq!(db.load(id, "다시 안내").unwrap().text, "");
+        }
+    }
+    #[test]
     fn reopen_preserves_text_and_seed_does_not_overwrite() {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("notes.db");
@@ -267,6 +297,7 @@ mod tests {
         }
         let db = Database::open(&path).unwrap();
         assert_eq!(db.load("notes", "새 기본값").unwrap().text, "직접 쓴 메모");
+        assert_eq!(db.load("inbox", "첫 실행 안내").unwrap().text, "");
     }
     #[test]
     fn stale_save_cannot_overwrite_newer_text() {
