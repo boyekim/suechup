@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
-import { BookOpenText, Undo2 } from 'lucide-react';
+import { Undo2 } from 'lucide-react';
 import { NotePane } from './components/NotePane';
 import type { NoteEditor } from './editor/create-editor';
 import { todayText, taskText } from './editor/document';
@@ -57,7 +57,7 @@ export function App() {
   }, [persist]);
 
   return <main className="workspace">
-    <div className="workspace-brand"><BookOpenText size={16} strokeWidth={1.5} /><span>SUECHUP</span></div>
+    <div className="workspace-brand"><img src="/suechup.png" width={22} height={22} alt="" /><span>SUECHUP</span></div>
     <div className="notes-layout">
       <NotePane pane="inbox" initialText={initial.inbox} storage={storage} onReady={onReady} onChange={onChange} onAction={onAction} />
       <NotePane pane="notes" initialText={initial.notes} storage={storage} onReady={onReady} onChange={onChange} onAction={onAction} />

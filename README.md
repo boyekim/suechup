@@ -1,13 +1,17 @@
 # Suechup
 
+<img src="public/suechup.png" alt="Suechup logo" width="96" />
+
 바탕화면에 두고 쓰는 포스트잇 형태의 TODO · INBOX · NOTES 앱입니다. Tauri 2, React, TypeScript, CodeMirror, SQLite로 만듭니다.
 
 ## 데스크톱에서 개발하기
 
-이 Mac에는 프로젝트 전용 Rust 도구와 npm 패키지를 준비했습니다. 터미널에서 다음 명령으로 실행합니다.
+아래 개발 도구를 준비한 뒤 저장소를 내려받아 실행합니다.
 
 ```sh
-cd /Users/kimsumin/suechup
+git clone https://github.com/boyekim/suechup.git
+cd suechup
+npm ci
 npm run desktop
 ```
 
@@ -74,4 +78,4 @@ npm run desktop:build # 현재 운영체제용 데스크톱 배포 빌드
 
 이미 이 프로젝트의 1420 미리보기가 실행 중이면 `npm run desktop`이 재사용합니다. 브라우저 미리보기는 IndexedDB를 사용하며, 데스크톱 SQLite 기록과 별개입니다. 브라우저 사이트 데이터를 지우면 브라우저 기록도 지워집니다.
 
-macOS에서 독립 창, 체크박스, Enter 입력, 날짜 추가, 삭제, 창 사이의 복사·이동, 종료 후 복원, 프런트엔드 자동 반영을 확인했습니다. Windows 동작과 서명된 설치 파일은 아직 검증하지 않았습니다. GitHub 원격 저장소와 앱 내 업데이트도 아직 연결하지 않았습니다.
+macOS에서 독립 창, 체크박스, Enter 입력, 날짜 추가, 삭제, 창 사이의 복사·이동, 종료 후 복원, 프런트엔드 자동 반영을 확인했습니다. Windows 동작과 서명된 설치 파일은 아직 검증하지 않았습니다. 소스 코드는 [GitHub 저장소](https://github.com/boyekim/suechup)에서 관리하며, 설치 파일 배포와 앱 내 업데이트는 아직 연결하지 않았습니다.
