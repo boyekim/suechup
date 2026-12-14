@@ -1,0 +1,24 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Suechup",
+  "version": "0.1.0",
+  "identifier": "com.kimsumin.suechup",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://127.0.0.1:1420",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      { "label": "inbox", "title": "INBOX — Suechup", "width": 330, "height": 220, "minWidth": 270, "minHeight": 160, "decorations": false, "visible": false, "shadow": true, "backgroundColor": "#E3F2C1" },
+      { "label": "notes", "title": "NOTES — Suechup", "width": 330, "height": 410, "minWidth": 270, "minHeight": 220, "decorations": false, "visible": false, "shadow": true, "backgroundColor": "#FFF4D2" },
+      { "label": "todo", "title": "TODO — Suechup", "width": 350, "height": 644, "minWidth": 290, "minHeight": 300, "decorations": false, "visible": false, "shadow": true, "backgroundColor": "#F8E8EE" }
+    ],
+    "security": {
+      "devCsp": "default-src 'self' 'unsafe-inline' 'unsafe-eval'; connect-src ipc: http://ipc.localhost http://127.0.0.1:1420 ws://127.0.0.1:1420; img-src 'self' data:; style-src 'self' 'unsafe-inline'",
+      "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost; img-src 'self' asset: http://asset.localhost data:; style-src 'self' 'unsafe-inline'"
+    }
+  },
+  "bundle": { "active": true, "targets": "all" }
+}

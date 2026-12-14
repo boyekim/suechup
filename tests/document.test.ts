@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Text } from '@codemirror/state';
-import { appendLine, checklistEnter, lineDeletion, makeTaskLine, parseChecklist, todayText } from '../src/editor/document';
+import { appendLine, checklistEnter, lineDeletion, makeTaskLine, parseChecklist, textDifference, todayText } from '../src/editor/document';
 
 describe('the note document', () => {
   it('keeps ordinary dates and text as plain text', () => {
@@ -41,5 +41,11 @@ describe('the note document', () => {
     const line = document.line(1);
     const change = lineDeletion(line.from, line.to, document.length);
     expect(document.replace(change.from, change.to, Text.empty).toString()).toBe('- [ ] 남길 일');
+  });
+
+  it('maps external appends to a small change and preserves whole emoji boundaries', () => {
+    expect(textDifference('기존 기록','기존 기록\n- [ ] 새 항목')).toEqual({from:5,to:5,insert:'\n- [ ] 새 항목'});
+    expect(textDifference('a😀b','a😁b')).toEqual({from:1,to:3,insert:'😁'});
+    expect(textDifference('같은 내용','같은 내용')).toBeNull();
   });
 });

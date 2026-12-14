@@ -1,10 +1,10 @@
-import { EditorState, Transaction, type Extension, type Range, type Text } from '@codemirror/state';
+import { Annotation, Compartment, EditorState, Transaction, type Extension, type Range, type Text } from '@codemirror/state';
 import {
   Decoration, EditorView, ViewPlugin, WidgetType, drawSelection, keymap,
   type DecorationSet, type ViewUpdate,
 } from '@codemirror/view';
 import { defaultKeymap, history, historyKeymap, undo } from '@codemirror/commands';
-import { checklistEnter, lineDeletion, makeTaskLine, parseChecklist, taskText, todayText } from './document';
+import { checklistEnter, lineDeletion, makeTaskLine, parseChecklist, taskText, textDifference, todayText } from './document';
 import type { LineAction, NoteStorage, PaneId, SaveStatus } from '../types';
 
 interface Options {
@@ -33,8 +33,12 @@ export interface NoteEditor {
   toggleChecklist(): void;
   deleteLine(from: number): void;
   undo(): void;
+  setReadOnly(value: boolean): void;
+  acceptSavedText(text: string): void;
   destroy(): void;
 }
+
+const externalChange = Annotation.define<boolean>();
 
 class Checkbox extends WidgetType {
   constructor(readonly checked: boolean, readonly description: string) { super(); }
@@ -49,6 +53,7 @@ class Checkbox extends WidgetType {
     input.addEventListener('mousedown', event => event.preventDefault());
     input.addEventListener('click', event => {
       event.preventDefault();
+      if (view.state.readOnly) return;
       const line = view.state.doc.lineAt(view.posAtDOM(wrapper));
       const task = parseChecklist(line.text);
       if (!task) return;
@@ -80,6 +85,7 @@ class LineActions extends WidgetType {
       button.addEventListener('mousedown', event => event.preventDefault());
       button.addEventListener('click', event => {
         event.preventDefault();
+        if (view.state.readOnly) return;
         const line = view.state.doc.lineAt(view.posAtDOM(wrapper));
         this.onAction({ pane: this.pane, kind, from: line.from });
       });
@@ -128,6 +134,7 @@ function checklistRendering(pane: PaneId, onAction: Options['onAction']): Extens
 }
 
 function toggleChecklist(view: EditorView): boolean {
+  if (view.state.readOnly) return false;
   const selection = view.state.selection.main;
   const line = view.state.doc.lineAt(selection.head);
   const task = parseChecklist(line.text);
@@ -146,6 +153,7 @@ export function createNoteEditor(options: Options): NoteEditor {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let lastSaved: Text;
   let destroyed = false;
+  const access = new Compartment();
   const cancelSave = () => { clearTimeout(timer); timer = undefined; };
   const capture = (): SaveCapture => {
     cancelSave();
@@ -169,6 +177,7 @@ export function createNoteEditor(options: Options): NoteEditor {
     state: EditorState.create({
       doc: options.text,
       extensions: [
+        access.of([EditorState.readOnly.of(false), EditorView.editable.of(true)]),
         history({ minDepth: 80 }),
         drawSelection(),
         EditorView.lineWrapping,
@@ -177,6 +186,7 @@ export function createNoteEditor(options: Options): NoteEditor {
         keymap.of([
           { key: 'Mod-Shift-9', run: toggleChecklist },
           { key: 'Mod-Enter', run: editor => {
+            if (editor.state.readOnly) return false;
             const line = editor.state.doc.lineAt(editor.state.selection.main.head), task = parseChecklist(line.text);
             if (!task) return false;
             const position = line.from + task.checkedOffset;
@@ -184,7 +194,7 @@ export function createNoteEditor(options: Options): NoteEditor {
             return true;
           } },
           { key: 'Enter', run: editor => {
-            if (editor.composing) return false;
+            if (editor.composing || editor.state.readOnly) return false;
             const selection = editor.state.selection.main, line = editor.state.doc.lineAt(selection.from);
             if (selection.to > line.to) return false;
             const edit = checklistEnter(line.text, line.from, selection.from, selection.to);
@@ -193,6 +203,7 @@ export function createNoteEditor(options: Options): NoteEditor {
             return true;
           } },
           { key: 'Backspace', run: editor => {
+            if (editor.state.readOnly) return false;
             const selection = editor.state.selection.main, line = editor.state.doc.lineAt(selection.head), task = parseChecklist(line.text);
             if (!selection.empty || !task || selection.head !== line.from + task.prefix.length) return false;
             const from = line.from + task.indent.length;
@@ -204,6 +215,7 @@ export function createNoteEditor(options: Options): NoteEditor {
         EditorView.updateListener.of(update => {
           if (!update.docChanged) return;
           options.onChange();
+          if (update.transactions.some(transaction => transaction.annotation(externalChange))) return;
           options.onStatus('saving');
           cancelSave();
           timer = setTimeout(() => { void flush().catch(() => {}); }, 450);
@@ -233,6 +245,7 @@ export function createNoteEditor(options: Options): NoteEditor {
       view.dispatch({ changes: { from: length, insert }, selection: { anchor: length + insert.length }, scrollIntoView: true, userEvent: 'input.transfer' });
     },
     insertToday: () => {
+      if (view.state.readOnly) return;
       const length = view.state.doc.length;
       const prefix = length && view.state.doc.sliceString(length - 1) !== '\n' ? '\n\n' : length ? '\n' : '';
       const insert = prefix + todayText();
@@ -246,6 +259,12 @@ export function createNoteEditor(options: Options): NoteEditor {
       view.dispatch({ changes: { ...range, insert: '' }, selection: { anchor: Math.min(range.from, view.state.doc.length - (range.to - range.from)) }, annotations: Transaction.userEvent.of('delete.line') });
     },
     undo: () => { undo(view); view.focus(); },
+    setReadOnly: value => { view.dispatch({effects:access.reconfigure([EditorState.readOnly.of(value),EditorView.editable.of(!value)])}); },
+    acceptSavedText: text => {
+      cancelSave();const difference=textDifference(view.state.doc.toString(),text);
+      if (difference) view.dispatch({changes:difference,annotations:[Transaction.addToHistory.of(false),externalChange.of(true)]});
+      lastSaved=view.state.doc;options.onStatus('saved');
+    },
     destroy: () => {
       cancelSave();
       if (view.state.doc !== lastSaved) void flush().catch(() => {});

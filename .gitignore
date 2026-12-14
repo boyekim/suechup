@@ -10,3 +10,4 @@ work/
 coverage/
 *.tsbuildinfo
 src-tauri/target/
+src-tauri/gen/

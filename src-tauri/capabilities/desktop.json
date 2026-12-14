@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "desktop-notes",
+  "description": "The three local Suechup note windows",
+  "windows": ["todo", "inbox", "notes"],
+  "permissions": ["core:default", "core:window:allow-start-dragging", "core:window:allow-hide", "core:window:allow-show", "core:window:allow-set-focus"]
+}

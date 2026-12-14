@@ -62,3 +62,16 @@ export function lineDeletion(from: number, to: number, documentLength: number): 
   if (to < documentLength) return { from, to: to + 1 };
   return { from: from > 0 ? from - 1 : 0, to };
 }
+
+/** Preserve cursor/history mappings when another window appends a task. */
+export function textDifference(previous: string, next: string): { from: number; to: number; insert: string } | null {
+  if (previous === next) return null;
+  let from=0;
+  while(from<previous.length && from<next.length && previous[from]===next[from]) from++;
+  const low=(code:number)=>code>=0xdc00&&code<=0xdfff;
+  if(from>0 && low(previous.charCodeAt(from))) from--;
+  let suffix=0;
+  while(suffix<previous.length-from && suffix<next.length-from && previous[previous.length-1-suffix]===next[next.length-1-suffix]) suffix++;
+  if(suffix>0 && low(previous.charCodeAt(previous.length-suffix))) suffix--;
+  return {from,to:previous.length-suffix,insert:next.slice(from,next.length-suffix)};
+}
