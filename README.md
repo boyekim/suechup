@@ -4,7 +4,7 @@
 
 오늘 할 일은 **TODO**에, 나중에 할 일은 **INBOX**에, 떠오른 생각은 **NOTES**에 적어요. 필요한 포스트잇만 화면 위에 고정하고, 어제 못 한 일을 오늘로 가져와도 어제의 기록은 그대로 남겨요.
 
-**[Mac 다운로드](https://github.com/boyekim/suechup/releases/latest/download/Suechup-Mac.dmg)** · **[Windows 다운로드](https://github.com/boyekim/suechup/releases/latest/download/Suechup-Windows-setup.exe)** · [설치 방법](#설치하기) · [릴리스 노트](https://github.com/boyekim/suechup/releases/latest)
+**[Mac 다운로드](https://github.com/boyekim/suechup/releases/latest/download/Suechup-Mac.dmg)** · **[Windows 다운로드](https://github.com/boyekim/suechup/releases/latest/download/Suechup-Windows-setup.exe)** · [설치 방법](#설치하기) · [새 버전 소식](https://github.com/boyekim/suechup/releases/latest)
 
 ![왼쪽 위에는 연두색 INBOX, 왼쪽 아래에는 노란 NOTES, 오른쪽에는 날짜별 기록이 쌓인 분홍색 TODO가 열려 있는 쑤첩](docs/images/overview.jpg)
 
@@ -21,13 +21,12 @@
 1. [Suechup-Windows-setup.exe](https://github.com/boyekim/suechup/releases/latest/download/Suechup-Windows-setup.exe)를 내려받아 실행해요.
 2. 설치 안내를 따라간 뒤 시작 메뉴에서 **Suechup**을 열어요.
 
-`latest.json`과 `Suechup.app.tar.gz`는 앱이 업데이트할 때 쓰는 파일이에요. 직접 받을 필요는 없어요.
-
 ## 업데이트 받기
 
-정식 버전은 새 버전이 나오면 알려줘요. **지금 업데이트**를 누르면 세 창의 메모를 저장한 뒤 업데이트를 설치하고 앱을 다시 시작해요. **하루 뒤에** 버튼으로 알림을 미뤄도 메뉴에서 `업데이트 확인…`을 눌러 바로 확인할 수 있어요.
+새 버전이 나오면 쑤첩이 알려줘요.
 
-> 이전에 소스 코드로 직접 만든 앱은 새 버전을 자동으로 확인하지 않아요. 기존 앱을 종료하고 위의 정식 설치 파일로 한 번 교체해 주세요.
+- **지금 업데이트**를 누르면 세 창의 메모를 저장하고 업데이트한 뒤 앱을 다시 시작해요.
+- **하루 뒤에** 버튼으로 알림을 하루 미룰 수 있어요. 그전에도 메뉴에서 `업데이트 확인…`을 누르면 바로 확인할 수 있어요.
 
 ## 다른 앱을 써도 필요한 메모는 항상 위에
 
@@ -86,4 +85,4 @@
 - **창 숨기기**: `×`를 누르면 내용을 저장하고 그 창만 숨겨요. Mac 메뉴 막대의 Suechup 아이콘에서 원하는 창을 다시 열 수 있어요. Dock에서 앱을 다시 열면 세 창이 모두 보여요.
 - **앱 종료**: 메뉴에서 **Suechup 종료**를 선택하거나 `⌘ Q`를 눌러요. 강제 종료 직전의 입력은 저장되지 않을 수 있어요.
 
-<sub>전체 배치와 고정 이미지는 예시 데이터를 넣은 쑤첩 화면을 조합한 사용 예시입니다. 복사와 이동은 브라우저 미리보기에서 직접 실행한 화면입니다.</sub>
+<sub>전체 화면과 고정 예시는 이해를 돕기 위해 쑤첩 화면을 조합한 이미지예요.</sub>
