@@ -3,6 +3,26 @@ import { Text } from '@codemirror/state';
 import { appendLine, checklistEnter, lineDeletion, makeTaskLine, parseChecklist, textDifference, todayText } from '../src/editor/document';
 
 describe('the note document', () => {
+  it.each(['[]', '[ ]', '[x]', '[X]', '- []', '- [ ]', '* [x]', '+ [ ]'])('renders shorthand checkbox %s and copies only its content', marker => {
+    const task = parseChecklist(`${marker} **할 일**`)!;
+    expect(task.content).toBe('**할 일**');
+    expect(makeTaskLine(`${marker} **할 일**`)).toBe('- [ ] **할 일**');
+    const position = task.checkedOffset;
+    const toggled = `${marker} **할 일**`.slice(0, position) + (task.checked ? ' ' : 'x') + `${marker} **할 일**`.slice(position + task.checkedLength);
+    expect(parseChecklist(toggled)?.checked).toBe(!task.checked);
+  });
+
+  it('supports adjacent checkbox text without interpreting Markdown links as tasks', () => {
+    expect(parseChecklist('[ ]바로 적기')?.content).toBe('바로 적기');
+    expect(parseChecklist('[ ] (중요) 확인')?.content).toBe('(중요) 확인');
+    expect(parseChecklist('[ ] [참고] 확인')?.content).toBe('[참고] 확인');
+    expect(parseChecklist('[]')?.checkedLength).toBe(0);
+    expect(parseChecklist('[x](https://example.com)')).toBeNull();
+    expect(parseChecklist('[x][reference]')).toBeNull();
+    expect(parseChecklist('[문장]')).toBeNull();
+    expect(checklistEnter('[] ', 0, 3, 3)?.insert).toBe('');
+    expect(checklistEnter('[ ] 할 일', 0, 8, 8)?.insert).toBe('\n- [ ] ');
+  });
   it('keeps ordinary dates and text as plain text', () => {
     expect(parseChecklist('2026.12.14.Mon')).toBeNull();
     expect(parseChecklist('일반 문장 [ ]')).toBeNull();

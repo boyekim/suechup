@@ -59,30 +59,34 @@ fn update(connection: &Connection, document: &Document, text: &str) -> Result<Do
 }
 
 fn task_body(raw: &str) -> &str {
-    let trimmed = raw.trim_start();
-    if !trimmed.starts_with(['-', '*', '+']) {
-        return raw;
+    let mut marker = raw.trim_start_matches([' ', '\t']);
+    let bullet = marker.starts_with(['-', '*', '+']);
+    if bullet {
+        let tail = &marker[1..];
+        if !tail.starts_with([' ', '\t']) {
+            return raw;
+        }
+        marker = tail.trim_start_matches([' ', '\t']);
     }
-    let tail = &trimmed[1..];
-    if !tail.starts_with(char::is_whitespace) {
-        return raw;
-    }
-    let marker = tail.trim_start();
     let bytes = marker.as_bytes();
-    if bytes.len() < 3
-        || bytes[0] != b'['
-        || ![b' ', b'x', b'X'].contains(&bytes[1])
-        || bytes[2] != b']'
-    {
+    if bytes.first() != Some(&b'[') {
         return raw;
     }
-    let following = &marker[3..];
-    if following.is_empty() {
-        ""
-    } else if following.starts_with([' ', '\t']) {
+    let end = if bytes.get(1) == Some(&b']') {
+        2
+    } else if bytes.len() >= 3 && [b' ', b'x', b'X'].contains(&bytes[1]) && bytes[2] == b']' {
+        3
+    } else {
+        return raw;
+    };
+    let following = &marker[end..];
+    if !bullet && following.starts_with(['(', '[']) {
+        return raw;
+    }
+    if following.starts_with([' ', '\t']) {
         &following[1..]
     } else {
-        raw
+        following
     }
 }
 
@@ -282,6 +286,31 @@ mod tests {
             .unwrap();
         assert_eq!(result[0], source);
         assert_eq!(result[1].text, "- [ ] 기존 항목\n- [ ] 한 일");
+    }
+
+    #[test]
+    fn shorthand_checkboxes_copy_and_move_with_formatting_intact() {
+        for marker in ["[]", "[ ]", "[x]", "[X]", "- []", "* [ ]", "+ [x]"] {
+            let mut db = database();
+            let original = format!("{marker} **중요한 할 일**");
+            let todo = db.load("todo", &original).unwrap();
+            let inbox = db.load("inbox", "").unwrap();
+            let copied = db
+                .transfer("todo", todo.revision, inbox.revision, 0)
+                .unwrap();
+            assert_eq!(copied[0].text, original);
+            assert_eq!(copied[1].text, "- [ ] **중요한 할 일**");
+            let moved = db
+                .transfer("inbox", copied[1].revision, copied[0].revision, 0)
+                .unwrap();
+            assert_eq!(moved[0].text, "");
+            assert_eq!(moved[1].text, format!("{original}\n- [ ] **중요한 할 일**"));
+        }
+        assert_eq!(
+            task_body("[x](https://example.com)"),
+            "[x](https://example.com)"
+        );
+        assert_eq!(task_body("[x][reference]"), "[x][reference]");
     }
     #[test]
     fn move_removes_only_selected_duplicate_and_handles_utf16() {

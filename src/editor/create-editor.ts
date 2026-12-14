@@ -4,7 +4,9 @@ import {
   type DecorationSet, type ViewUpdate,
 } from '@codemirror/view';
 import { defaultKeymap, history, historyKeymap, undo } from '@codemirror/commands';
+import { syntaxTree } from '@codemirror/language';
 import { checklistEnter, lineDeletion, makeTaskLine, parseChecklist, taskText, textDifference, todayText } from './document';
+import { inCode, markdownKeymap, markdownRendering, markdownSupport, toggleInlineStyle } from './markdown';
 import type { LineAction, NoteStorage, PaneId, SaveStatus } from '../types';
 
 interface Options {
@@ -58,7 +60,7 @@ class Checkbox extends WidgetType {
       const task = parseChecklist(line.text);
       if (!task) return;
       const position = line.from + task.checkedOffset;
-      view.dispatch({ changes: { from: position, to: position + 1, insert: task.checked ? ' ' : 'x' }, userEvent: 'input.check' });
+      view.dispatch({ changes: { from: position, to: position + task.checkedLength, insert: task.checked ? ' ' : 'x' }, userEvent: 'input.check' });
       view.focus();
     });
     wrapper.append(input);
@@ -101,7 +103,7 @@ function checklistRendering(pane: PaneId, onAction: Options['onAction']): Extens
     decorations: DecorationSet;
     constructor(view: EditorView) { this.decorations = this.build(view); }
     update(update: ViewUpdate) {
-      if (update.docChanged || update.viewportChanged) this.decorations = this.build(update.view);
+      if (update.docChanged || update.viewportChanged || syntaxTree(update.startState) !== syntaxTree(update.state)) this.decorations = this.build(update.view);
     }
     build(view: EditorView) {
       const decorations: Range<Decoration>[] = [];
@@ -112,12 +114,13 @@ function checklistRendering(pane: PaneId, onAction: Options['onAction']): Extens
           const line = view.state.doc.lineAt(position);
           if (!visited.has(line.from)) {
             visited.add(line.from);
-            const task = parseChecklist(line.text);
+            const code = inCode(view.state, line.from);
+            const task = code ? null : parseChecklist(line.text);
             if (task) {
               decorations.push(Decoration.replace({ widget: new Checkbox(task.checked, task.content) }).range(line.from + task.indent.length, line.from + task.prefix.length));
               if (task.checked) decorations.push(Decoration.line({ class: 'checked-line' }).range(line.from));
             }
-            if (pane !== 'notes' && (task || (pane === 'inbox' && line.text.trim()))) {
+            if (!code && pane !== 'notes' && (task || (pane === 'inbox' && line.text.trim()))) {
               decorations.push(Decoration.line({ class: 'action-line' }).range(line.from));
               decorations.push(Decoration.widget({ widget: new LineActions(pane, taskText(line.text), onAction), side: 1 }).range(line.to));
             }
@@ -182,20 +185,26 @@ export function createNoteEditor(options: Options): NoteEditor {
         drawSelection(),
         EditorView.lineWrapping,
         EditorView.contentAttributes.of({ 'aria-label': `${options.pane.toUpperCase()} 편집기`, 'aria-multiline': 'true', spellcheck: 'false', autocapitalize: 'off' }),
+        markdownSupport,
+        markdownRendering(),
         checklistRendering(options.pane, options.onAction),
         keymap.of([
+          { key: 'Mod-b', run: editor => toggleInlineStyle(editor, 'bold') },
+          { key: 'Mod-i', run: editor => toggleInlineStyle(editor, 'italic') },
+          { key: 'Mod-Shift-x', run: editor => toggleInlineStyle(editor, 'strike') },
           { key: 'Mod-Shift-9', run: toggleChecklist },
           { key: 'Mod-Enter', run: editor => {
             if (editor.state.readOnly) return false;
             const line = editor.state.doc.lineAt(editor.state.selection.main.head), task = parseChecklist(line.text);
-            if (!task) return false;
+            if (!task || inCode(editor.state, line.from)) return false;
             const position = line.from + task.checkedOffset;
-            editor.dispatch({ changes: { from: position, to: position + 1, insert: task.checked ? ' ' : 'x' }, userEvent: 'input.check' });
+            editor.dispatch({ changes: { from: position, to: position + task.checkedLength, insert: task.checked ? ' ' : 'x' }, userEvent: 'input.check' });
             return true;
           } },
           { key: 'Enter', run: editor => {
             if (editor.composing || editor.state.readOnly) return false;
             const selection = editor.state.selection.main, line = editor.state.doc.lineAt(selection.from);
+            if (inCode(editor.state, selection.from)) return false;
             if (selection.to > line.to) return false;
             const edit = checklistEnter(line.text, line.from, selection.from, selection.to);
             if (!edit) return false;
@@ -205,12 +214,12 @@ export function createNoteEditor(options: Options): NoteEditor {
           { key: 'Backspace', run: editor => {
             if (editor.state.readOnly) return false;
             const selection = editor.state.selection.main, line = editor.state.doc.lineAt(selection.head), task = parseChecklist(line.text);
-            if (!selection.empty || !task || selection.head !== line.from + task.prefix.length) return false;
+            if (!selection.empty || !task || inCode(editor.state, line.from) || selection.head !== line.from + task.prefix.length) return false;
             const from = line.from + task.indent.length;
             editor.dispatch({ changes: { from, to: line.from + task.prefix.length, insert: '' }, selection: { anchor: from }, userEvent: 'delete.backward' });
             return true;
           } },
-          ...historyKeymap, ...defaultKeymap,
+          ...markdownKeymap, ...historyKeymap, ...defaultKeymap,
         ]),
         EditorView.updateListener.of(update => {
           if (!update.docChanged) return;

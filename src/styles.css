@@ -38,6 +38,20 @@ button:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
 .cm-line.checked-line { text-decoration: line-through; color: color-mix(in srgb,var(--note-ink) 65%,var(--note-paper)); }
 .cm-selectionBackground, .cm-editor.cm-focused .cm-selectionBackground { background: color-mix(in srgb, var(--note-ink) 16%, var(--note-paper)) !important; }
 .cm-cursor { border-left-color: var(--note-ink) !important; }
+.md-bold { font-weight: 700; }
+.md-italic { font-style: italic; font-synthesis: style; }
+.md-strike { text-decoration: line-through; }
+.md-punctuation { opacity: .4; font-weight: 400; font-style: normal; }
+.md-code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: .9em; background: var(--note-line); border-radius: 3px; padding: 1px 2px; }
+.md-link { text-decoration: underline; text-underline-offset: 3px; }
+.note .cm-editor .cm-line.md-heading { font-weight: 700; line-height: 1.5; padding-top: 10px; padding-bottom: 6px; }
+.md-h1 { font-size: 1.6em; }
+.md-h2 { font-size: 1.35em; }
+.md-h3 { font-size: 1.15em; }
+.md-h4, .md-h5, .md-h6 { font-size: 1em; }
+.note .cm-editor .cm-line.md-quote { border-left: 2px solid var(--note-ink); padding-left: 10px; opacity: .8; }
+.note .cm-editor .cm-line.md-code-block { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: .9em; background: var(--note-line); padding-left: 8px; padding-right: 8px; }
+.md-list-mark { opacity: .65; font-weight: 600; }
 .task-checkbox { display: inline-flex; align-items: center; vertical-align: -2px; width: 22px; height: 18px; text-decoration: none; }
 .task-checkbox input { appearance: none; width: 14px; height: 14px; padding: 0; margin: 0 8px 0 0; border: 1.3px solid color-mix(in srgb,var(--note-ink) 70%,var(--note-paper)); background: transparent; border-radius: 4px; cursor: pointer; }
 .task-checkbox input:checked { background: var(--note-ink); border-color: var(--note-ink); }

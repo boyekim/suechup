@@ -3,17 +3,21 @@ export interface ChecklistLine {
   prefix: string;
   checked: boolean;
   checkedOffset: number;
+  checkedLength: number;
   content: string;
 }
 
 export function parseChecklist(text: string): ChecklistLine | null {
-  const match = /^(\s*)[-*+]\s+\[([ xX])\](?:[ \t]|$)/.exec(text);
+  const match = /^([ \t]*)(?:[-*+][ \t]+)?\[([ xX]?)\](?:[ \t])?/.exec(text);
   if (!match) return null;
+  // Preserve Markdown links such as [x](url) and [x][reference].
+  if (!/[-*+]/.test(match[0]) && match[0].endsWith(']') && ['(', '['].includes(text[match[0].length])) return null;
   return {
     indent: match[1],
     prefix: match[0],
     checked: match[2].toLowerCase() === 'x',
     checkedOffset: match[0].lastIndexOf('[') + 1,
+    checkedLength: match[2].length,
     content: text.slice(match[0].length),
   };
 }
