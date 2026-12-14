@@ -95,6 +95,19 @@ class LineActions extends WidgetType {
     }
     return wrapper;
   }
+  coordsAt(dom: HTMLElement) {
+    if (!dom.parentNode) return null;
+    // The buttons are absolutely positioned at the right edge of the line.
+    // Their rectangle is not a text position, especially on an empty task.
+    // Measure the inline content before them, including CodeMirror's caret
+    // buffers, so Enter and arrow navigation keep the cursor beside the text.
+    const before = dom.ownerDocument.createRange();
+    before.setStart(dom.parentNode, 0);
+    before.setEndBefore(dom);
+    const rectangles = before.getClientRects();
+    const last = rectangles[rectangles.length - 1];
+    return last ? { left: last.right, right: last.right, top: last.top, bottom: last.bottom } : null;
+  }
   ignoreEvent() { return true; }
 }
 
