@@ -4,36 +4,32 @@
 
 오늘 할 일은 **TODO**에, 나중에 할 일은 **INBOX**에, 떠오른 생각은 **NOTES**에 적어요. 필요한 포스트잇만 화면 위에 고정하고, 어제 못 한 일을 오늘로 가져와도 어제의 기록은 그대로 남겨요.
 
+[설치 파일 보기](https://github.com/boyekim/suechup/releases) · [설치 방법](#설치하기) · [업데이트](#업데이트-받기)
+
 ![왼쪽 위에는 연두색 INBOX, 왼쪽 아래에는 노란 NOTES, 오른쪽에는 날짜별 기록이 쌓인 분홍색 TODO가 열려 있는 쑤첩](docs/images/overview.jpg)
 
-## Mac에 설치하기
+## 설치하기
 
-아직 GitHub에서 바로 내려받을 설치 파일은 없어요. 처음 한 번만 Mac에서 `Suechup.app`을 만든 뒤 **응용 프로그램** 폴더에 옮기면 돼요. 이후에는 터미널 없이 Spotlight에서 `Suechup`을 검색해 실행할 수 있어요.
+[GitHub Releases](https://github.com/boyekim/suechup/releases)에서 **Latest** 표시가 있는 버전의 **Assets**를 펼쳐 주세요. 정식 버전이 아직 보이지 않으면 공개 후에 다운로드할 수 있어요.
 
-<details>
-<summary>처음 설치할 때: Suechup.app 만들기</summary>
+### Mac (Apple Silicon · Intel)
 
-[Node.js](https://nodejs.org/) 22.12 이상과 [Rust 및 macOS 명령어 도구](https://v2.tauri.app/start/prerequisites/#macos)를 준비해 주세요.
+1. `Suechup-Mac.dmg`를 내려받아 열어요.
+2. **Suechup** 아이콘을 **응용 프로그램** 폴더로 드래그해요.
+3. 응용 프로그램 폴더에서 **Suechup**을 열거나 Spotlight에서 검색해 실행해요.
 
-1. GitHub에서 **Code → Download ZIP**을 눌러 압축을 풀어요. 이미 쑤첩 소스가 있다면 그 폴더를 사용하세요.
-2. `package.json`이 있는 폴더에서 터미널을 열고 아래 명령을 순서대로 실행해요.
+### Windows (x64)
 
-   ```sh
-   npm ci
-   npm run desktop:build -- --bundles app
-   open src-tauri/target/release/bundle/macos
-   ```
+1. `Suechup-Windows-setup.exe`를 내려받아 실행해요.
+2. 설치 안내를 따라간 뒤 시작 메뉴에서 **Suechup**을 열어요.
 
-3. Finder에 나타난 `Suechup.app`을 **응용 프로그램** 폴더로 옮겨요.
-4. 쑤첩이 이미 실행 중이라면 `⌘ Q`로 종료한 뒤, 응용 프로그램 폴더에서 **Suechup**을 열어요.
-
-</details>
+`latest.json`과 `Suechup.app.tar.gz`는 앱이 업데이트할 때 쓰는 파일이에요. 직접 받을 필요는 없어요.
 
 ## 업데이트 받기
 
-[GitHub Releases](https://github.com/boyekim/suechup/releases)에서 받은 정식 버전은 새 버전이 나오면 알려줘요. **지금 업데이트**를 누르면 세 창의 메모를 저장하고 설치한 뒤 다시 시작해요. **하루 뒤에**를 선택해도 메뉴에서 **업데이트 확인…**을 눌러 바로 확인할 수 있어요. 위 방법으로 직접 만든 개발용 앱은 자동 업데이트를 확인하지 않아요.
+정식 버전은 새 버전이 나오면 알려줘요. **지금 업데이트**를 누르면 세 창의 메모를 저장한 뒤 업데이트를 설치하고 앱을 다시 시작해요. **하루 뒤에**를 선택해도 메뉴의 **업데이트 확인…**에서 바로 확인할 수 있어요.
 
-[개발 브랜치와 정식 배포 방법](docs/releasing.md)
+> 이전에 소스 코드로 직접 만든 앱은 새 버전을 자동으로 확인하지 않아요. 기존 앱을 종료하고 위의 정식 설치 파일로 한 번 교체해 주세요.
 
 ## 다른 앱을 써도 필요한 메모는 항상 위에
 
