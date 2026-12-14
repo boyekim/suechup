@@ -18,8 +18,8 @@ button:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
 .note-inbox { grid-area: 1/1; }
 .note-notes { grid-area: 2/1; --note-paper: #fff4d2; --note-ink: #66552f; --note-line: #66552f20; }
 .note-todo { grid-area: 1/2/3/3; --note-paper: #f8e8ee; --note-ink: #62464c; --note-line: #62464c20; }
-.note-header { height: 50px; flex-shrink: 0; padding: 0 17px 0 20px; display: flex; align-items: center; justify-content: space-between; gap: 8px; border-bottom: 1px solid var(--note-line); background: color-mix(in srgb, var(--note-ink) 3%, var(--note-paper)); }
-.note-header h2 { font-size: 12px; font-weight: 600; letter-spacing: 1.2px; margin: 0; }
+.note-header { height: 34px; flex-shrink: 0; padding: 0 14px 0 16px; display: flex; align-items: center; justify-content: space-between; gap: 8px; border-bottom: 1px solid color-mix(in srgb, var(--note-ink) 9%, transparent); background: color-mix(in srgb, var(--note-ink) 1%, var(--note-paper)); }
+.note-header h2 { font-size: 11px; font-weight: 500; letter-spacing: .9px; margin: 0; }
 .note-header-actions { display: flex; align-items: center; gap: 10px; }
 .save-status { font-size: 10px; opacity: .65; white-space: nowrap; }
 .status-saving { opacity: .8; }
@@ -88,6 +88,7 @@ button:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
   .note-todo { grid-area: 3/1; }
 }
 @media(pointer:coarse) {
+  .note-header { min-height: 44px; }
   .cm-editor { font-size: 16px; }
   .task-actions { gap: 0; top: -3px; }
   .task-actions button { width: 32px; height: 38px; }
