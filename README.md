@@ -4,23 +4,21 @@
 
 오늘 할 일은 **TODO**에, 나중에 할 일은 **INBOX**에, 떠오른 생각은 **NOTES**에 적어요. 필요한 포스트잇만 화면 위에 고정하고, 어제 못 한 일을 오늘로 가져와도 어제의 기록은 그대로 남겨요.
 
-[설치 파일 보기](https://github.com/boyekim/suechup/releases) · [설치 방법](#설치하기) · [업데이트](#업데이트-받기)
+**[Mac 다운로드](https://github.com/boyekim/suechup/releases/latest/download/Suechup-Mac.dmg)** · **[Windows 다운로드](https://github.com/boyekim/suechup/releases/latest/download/Suechup-Windows-setup.exe)** · [설치 방법](#설치하기) · [릴리스 노트](https://github.com/boyekim/suechup/releases/latest)
 
 ![왼쪽 위에는 연두색 INBOX, 왼쪽 아래에는 노란 NOTES, 오른쪽에는 날짜별 기록이 쌓인 분홍색 TODO가 열려 있는 쑤첩](docs/images/overview.jpg)
 
 ## 설치하기
 
-[GitHub Releases](https://github.com/boyekim/suechup/releases)에서 **Latest** 표시가 있는 버전의 **Assets**를 펼쳐 주세요. 정식 버전이 아직 보이지 않으면 공개 후에 다운로드할 수 있어요.
-
 ### Mac (Apple Silicon · Intel)
 
-1. `Suechup-Mac.dmg`를 내려받아 열어요.
+1. [Suechup-Mac.dmg](https://github.com/boyekim/suechup/releases/latest/download/Suechup-Mac.dmg)를 내려받아 열어요.
 2. **Suechup** 아이콘을 **응용 프로그램** 폴더로 드래그해요.
 3. 응용 프로그램 폴더에서 **Suechup**을 열거나 Spotlight에서 검색해 실행해요.
 
 ### Windows (x64)
 
-1. `Suechup-Windows-setup.exe`를 내려받아 실행해요.
+1. [Suechup-Windows-setup.exe](https://github.com/boyekim/suechup/releases/latest/download/Suechup-Windows-setup.exe)를 내려받아 실행해요.
 2. 설치 안내를 따라간 뒤 시작 메뉴에서 **Suechup**을 열어요.
 
 `latest.json`과 `Suechup.app.tar.gz`는 앱이 업데이트할 때 쓰는 파일이에요. 직접 받을 필요는 없어요.
