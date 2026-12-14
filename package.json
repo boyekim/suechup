@@ -11,6 +11,7 @@
     "build": "tsc -b && vite build",
     "preview": "vite preview --host 127.0.0.1",
     "test": "vitest run",
+    "test:layout": "node --test tests/desktop-layout.mjs",
     "test:watch": "vitest",
     "typecheck": "tsc -b --pretty false"
   },
@@ -33,6 +34,7 @@
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.3.1",
     "fake-indexeddb": "6.2.9",
+    "playwright-core": "1.65.0",
     "typescript": "7.0.2",
     "vite": "8.4.3",
     "vitest": "5.1.2"

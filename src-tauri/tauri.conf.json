@@ -22,7 +22,7 @@
   },
   "plugins": {
     "updater": {
-      "endpoints": ["https://github.com/boyekim/suechup/releases/latest/download/latest.json"],
+      "endpoints": ["https://github.com/boyekim/suechup/releases/latest/download/latest-{{target}}.json"],
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEQ5REEyNUQzMzE0OUJFMEYKUldRUHZra3gweVhhMlN1cXJ0YlZoRk5MM284a0s1aGdkWTJPMDc3elJSVFQvTzMyWjViSlRtV2IK",
       "requireSignedVersion": true,
       "windows": { "installMode": "passive" }
@@ -31,6 +31,14 @@
   "bundle": {
     "active": true,
     "targets": "all",
+    "macOS": {
+      "dmg": {
+        "background": "dmg/install.png",
+        "windowSize": { "width": 720, "height": 328 },
+        "appPosition": { "x": 196, "y": 128 },
+        "applicationFolderPosition": { "x": 524, "y": 128 }
+      }
+    },
     "icon": ["icons/icon.png", "icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"]
   }
 }
