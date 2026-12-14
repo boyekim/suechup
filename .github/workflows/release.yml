@@ -1,0 +1,125 @@
+name: Prepare release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: '정식 버전 번호 (예: 0.1.0)'
+        required: true
+        type: string
+      notes:
+        description: '앱에서 보여줄 변경 사항'
+        required: true
+        type: string
+
+concurrency:
+  group: suechup-release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  VERSION: ${{ inputs.version }}
+
+jobs:
+  validate:
+    if: github.ref == 'refs/heads/main' && github.repository == 'boyekim/suechup'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Check version and existing releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[].tag_name' > versions.txt
+          gh api --paginate "repos/$GITHUB_REPOSITORY/tags" --jq '.[].name' >> versions.txt
+          node scripts/release.mjs validate
+
+  build:
+    needs: validate
+    environment: release
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            target: universal-apple-darwin
+            bundles: app,dmg
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            bundles: nsis
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
+        if: runner.os == 'macOS'
+      - run: npm ci
+      - run: npm test
+      - run: npm run desktop:test -- --locked --features release-updater
+      - name: Build app
+        run: |
+          node scripts/release.mjs config
+          node scripts/desktop.mjs build --ci --no-bundle --features release-updater --target ${{ matrix.target }} --config release.config.json -- --locked
+      - name: Bundle and sign updates
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ''
+        run: |
+          test -n "$TAURI_SIGNING_PRIVATE_KEY"
+          node scripts/desktop.mjs bundle --ci --features release-updater --target ${{ matrix.target }} --bundles ${{ matrix.bundles }} --config release.config.json
+      - name: Verify the universal Mac app
+        if: runner.os == 'macOS'
+        run: |
+          app=src-tauri/target/universal-apple-darwin/release/bundle/macos/Suechup.app
+          codesign --verify --deep --strict "$app"
+          lipo -verify_arch arm64 x86_64 "$app/Contents/MacOS/suechup"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signed-${{ matrix.target }}
+          retention-days: 3
+          if-no-files-found: error
+          path: |
+            src-tauri/target/${{ matrix.target }}/release/bundle/dmg/*.dmg
+            src-tauri/target/${{ matrix.target }}/release/bundle/macos/*.app.tar.gz*
+            src-tauri/target/${{ matrix.target }}/release/bundle/nsis/*-setup.exe*
+
+  draft:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: signed-*
+          path: bundles
+      - name: Assemble and check both platforms
+        env:
+          NOTES: ${{ inputs.notes }}
+        run: node scripts/release.mjs assemble
+      - name: Create an unpublished draft for review
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "v$VERSION" release/* --draft --target "$GITHUB_SHA" \
+            --title "쑤첩 v$VERSION" --notes-file release-notes.md

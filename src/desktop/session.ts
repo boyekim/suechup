@@ -41,6 +41,8 @@ export class DesktopSession {
     await add(listen<Finish>(FINISH, event => { void this.finish(event.payload); },scope));
     await add(listen('suechup:hide-requested', () => { void this.hide(); },scope));
     await add(listen('suechup:quit', () => { void this.quit(); },scope));
+    await add(listen<number>('suechup:cancel-update', event => this.unlock(`update-${event.payload}`), scope));
+    await add(listen<number>('suechup:prepare-update', event => { void this.prepareUpdate(event.payload); }, scope));
     const remember = () => {
       clearTimeout(this.geometryTimer);
       this.geometryTimer = setTimeout(() => { void invoke('remember_window').catch(() => {}); }, 250);
@@ -50,10 +52,10 @@ export class DesktopSession {
     if (!this.disposed) await invoke('window_ready');
   }
 
-  private lock(id: string): void {
+  private lock(id: string, recoverTransfer = true): void {
     this.locked = { id, flushed: false };
     this.editor.setReadOnly(true);this.onBusy(true);
-    this.recovery = setTimeout(() => { void this.recover(id); }, 10_000);
+    if (recoverTransfer) this.recovery = setTimeout(() => { void this.recover(id); }, 10_000);
   }
   private unlock(id: string): void {
     if (this.locked?.id !== id) return;
@@ -126,6 +128,24 @@ export class DesktopSession {
   async hide(): Promise<void> {
     try { await this.editor.flush();await invoke('remember_window');await this.window.hide(); }
     catch { this.onError('저장에 실패해서 창을 숨기지 않았어요. 다시 저장해주세요.'); }
+  }
+  private async prepareUpdate(id: number): Promise<void> {
+    const key = `update-${id}`;
+    let saved = false;
+    // The native installer cancels all three locks together on error or timeout.
+    // A transfer's recovery timer must never re-enable editing during installation.
+    if (!this.disposed && !this.locked && !this.editor.view.composing) {
+      this.lock(key, false);
+      try {
+        await this.editor.flush();
+        await invoke('remember_window');
+        saved = !this.disposed && this.activeLock()?.id === key;
+      } catch {
+        this.onError('메모를 저장하지 못해 업데이트를 멈췄어요.');
+      }
+    }
+    try { await invoke('acknowledge_update', { id, saved }); }
+    catch { this.onError('업데이트 상태를 확인하지 못했어요.'); }
   }
   private async quit(): Promise<void> {
     try { await this.editor.flush();await invoke('remember_window');await invoke('acknowledge_quit'); }
