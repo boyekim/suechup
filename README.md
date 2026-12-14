@@ -6,6 +6,29 @@
 
 ![왼쪽 위에는 연두색 INBOX, 왼쪽 아래에는 노란 NOTES, 오른쪽에는 날짜별 기록이 쌓인 분홍색 TODO가 열려 있는 쑤첩](docs/images/overview.jpg)
 
+## Mac에 설치하기
+
+아직 GitHub에서 바로 내려받을 설치 파일은 없어요. 처음 한 번만 Mac에서 `Suechup.app`을 만든 뒤 **응용 프로그램** 폴더에 옮기면 돼요. 이후에는 터미널 없이 Spotlight에서 `Suechup`을 검색해 실행할 수 있어요.
+
+<details>
+<summary>처음 설치할 때: Suechup.app 만들기</summary>
+
+[Node.js](https://nodejs.org/) 22.12 이상과 [Rust 및 macOS 명령어 도구](https://v2.tauri.app/start/prerequisites/#macos)를 준비해 주세요.
+
+1. GitHub에서 **Code → Download ZIP**을 눌러 압축을 풀어요. 이미 쑤첩 소스가 있다면 그 폴더를 사용하세요.
+2. `package.json`이 있는 폴더에서 터미널을 열고 아래 명령을 순서대로 실행해요.
+
+   ```sh
+   npm ci
+   npm run desktop:build -- --bundles app
+   open src-tauri/target/release/bundle/macos
+   ```
+
+3. Finder에 나타난 `Suechup.app`을 **응용 프로그램** 폴더로 옮겨요.
+4. 쑤첩이 이미 실행 중이라면 `⌘ Q`로 종료한 뒤, 응용 프로그램 폴더에서 **Suechup**을 열어요.
+
+</details>
+
 ## 다른 앱을 써도 필요한 메모는 항상 위에
 
 글을 쓰다가 메모를 확인하러 창을 오갈 필요가 없어요. 제목 표시줄의 **핀**을 누르면 다른 앱을 클릭해도 그 포스트잇이 앞에 남아요. 다시 누르면 고정이 풀려요.
