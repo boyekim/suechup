@@ -1,4 +1,4 @@
-# Suechup
+# Suechup - 쑤첩
 
 <img src="public/suechup.png" alt="Suechup logo" width="96" />
 
