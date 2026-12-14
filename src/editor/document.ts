@@ -1,0 +1,64 @@
+export interface ChecklistLine {
+  indent: string;
+  prefix: string;
+  checked: boolean;
+  checkedOffset: number;
+  content: string;
+}
+
+export function parseChecklist(text: string): ChecklistLine | null {
+  const match = /^(\s*)[-*+]\s+\[([ xX])\](?:[ \t]|$)/.exec(text);
+  if (!match) return null;
+  return {
+    indent: match[1],
+    prefix: match[0],
+    checked: match[2].toLowerCase() === 'x',
+    checkedOffset: match[0].lastIndexOf('[') + 1,
+    content: text.slice(match[0].length),
+  };
+}
+
+export function taskText(text: string): string {
+  return parseChecklist(text)?.content ?? text;
+}
+
+export function makeTaskLine(text: string): string {
+  return '- [ ] ' + taskText(text);
+}
+
+export function appendLine(existing: string, line: string): string {
+  return existing + (existing && !existing.endsWith('\n') ? '\n' : '') + line;
+}
+
+export function todayText(date = new Date(), timeZone?: string): string {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    year: 'numeric', month: '2-digit', day: '2-digit', timeZone,
+  }).formatToParts(date);
+  const value = Object.fromEntries(parts.map(part => [part.type, part.value]));
+  const weekday = new Intl.DateTimeFormat('en-US', { weekday: 'short', timeZone }).format(date);
+  return `${value.year}.${value.month}.${value.day}.${weekday}`;
+}
+
+export interface TextEdit { from: number; to: number; insert: string; anchor: number }
+
+/** UTF-16 offsets match CodeMirror's document positions. */
+export function checklistEnter(
+  line: string, lineStart: number, selectionFrom: number, selectionTo: number,
+): TextEdit | null {
+  const task = parseChecklist(line);
+  if (!task) return null;
+  if (!task.content.trim()) {
+    return {
+      from: lineStart, to: lineStart + line.length,
+      insert: task.indent, anchor: lineStart + task.indent.length,
+    };
+  }
+  const from = Math.max(selectionFrom, lineStart + task.prefix.length);
+  const insert = `\n${task.indent}- [ ] `;
+  return { from, to: Math.max(from, selectionTo), insert, anchor: from + insert.length };
+}
+
+export function lineDeletion(from: number, to: number, documentLength: number): { from: number; to: number } {
+  if (to < documentLength) return { from, to: to + 1 };
+  return { from: from > 0 ? from - 1 : 0, to };
+}
