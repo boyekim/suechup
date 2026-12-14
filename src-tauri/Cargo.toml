@@ -11,11 +11,19 @@ crate-type = ["lib", "cdylib", "staticlib"]
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
+[features]
+release-updater = ["dep:tauri-plugin-updater", "dep:tauri-plugin-dialog", "dep:tokio", "dep:semver"]
+
 [dependencies]
 tauri = { version = "2", features = ["tray-icon"] }
 tauri-plugin-single-instance = "2"
 serde = { version = "1", features = ["derive"] }
+serde_json = "1"
 rusqlite = { version = "0.37", features = ["bundled"] }
+tauri-plugin-updater = { version = "2.14.1", optional = true }
+tauri-plugin-dialog = { version = "2", optional = true }
+tokio = { version = "1", features = ["time", "sync"], optional = true }
+semver = { version = "1", optional = true }
 
 [dev-dependencies]
 tempfile = "3"

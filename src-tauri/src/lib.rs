@@ -1,4 +1,6 @@
 mod database;
+#[cfg(feature = "release-updater")]
+mod updates;
 
 use database::{Database, Document, Geometry};
 use std::{collections::HashSet, sync::Mutex};
@@ -6,7 +8,13 @@ use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, State, 
 
 struct AppData(Mutex<Database>);
 #[derive(Default)]
-struct QuitState(Mutex<Option<HashSet<String>>>);
+struct QuitState(Mutex<Option<PendingExit>>);
+
+enum PendingExit {
+    Quit(HashSet<String>),
+    #[cfg(feature = "release-updater")]
+    Update(updates::SaveRequest),
+}
 
 #[tauri::command]
 async fn load_note(
@@ -107,7 +115,10 @@ async fn toggle_window_pin(
 
 #[tauri::command]
 async fn window_ready(window: WebviewWindow, state: State<'_, QuitState>) -> Result<(), String> {
-    if state.0.lock().map_err(|error| error.to_string())?.is_some() {
+    if matches!(
+        *state.0.lock().map_err(|error| error.to_string())?,
+        Some(PendingExit::Quit(_))
+    ) {
         window
             .emit_to(window.label(), "suechup:quit", ())
             .map_err(|error| error.to_string())?;
@@ -123,7 +134,7 @@ async fn acknowledge_quit(
 ) -> Result<(), String> {
     let finished = {
         let mut pending = state.0.lock().map_err(|error| error.to_string())?;
-        if let Some(labels) = pending.as_mut() {
+        if let Some(PendingExit::Quit(labels)) = pending.as_mut() {
             labels.insert(window.label().to_string());
             labels.len() >= 3
         } else {
@@ -147,7 +158,11 @@ fn show_all(app: &AppHandle) {
 
 fn request_quit(app: &AppHandle) {
     if let Ok(mut pending) = app.state::<QuitState>().0.lock() {
-        *pending = Some(HashSet::new());
+        #[cfg(feature = "release-updater")]
+        if matches!(*pending, Some(PendingExit::Update(_))) {
+            return;
+        }
+        *pending = Some(PendingExit::Quit(HashSet::new()));
     }
     let _ = app.emit("suechup:quit", ());
 }
@@ -182,7 +197,9 @@ pub fn run() {
             window_pinned,
             toggle_window_pin,
             window_ready,
-            acknowledge_quit
+            acknowledge_quit,
+            #[cfg(feature = "release-updater")]
+            updates::acknowledge_update
         ])
         .setup(|app| {
             let directory = app.path().app_data_dir()?;
@@ -246,6 +263,8 @@ pub fn run() {
             let todo = MenuItem::with_id(app, "show-todo", "TODO 보기", true, None::<&str>)?;
             let inbox = MenuItem::with_id(app, "show-inbox", "INBOX 보기", true, None::<&str>)?;
             let notes = MenuItem::with_id(app, "show-notes", "NOTES 보기", true, None::<&str>)?;
+            #[cfg(feature = "release-updater")]
+            let check = updates::setup(app)?;
             let tray_menu = Menu::with_items(
                 app,
                 &[
@@ -254,6 +273,8 @@ pub fn run() {
                     &inbox,
                     &notes,
                     &PredefinedMenuItem::separator(app)?,
+                    #[cfg(feature = "release-updater")]
+                    &check,
                     &quit,
                 ],
             )?;
@@ -266,6 +287,8 @@ pub fn run() {
                 .menu(&tray_menu)
                 .on_menu_event(|app, event| match event.id.as_ref() {
                     "show-all" => show_all(app),
+                    #[cfg(feature = "release-updater")]
+                    "check-updates" => updates::check(app, true),
                     "quit" => request_quit(app),
                     id if id.starts_with("show-") => {
                         if let Some(window) = app.get_webview_window(&id[5..]) {
@@ -284,6 +307,8 @@ pub fn run() {
                     true,
                     &[
                         &show,
+                        #[cfg(feature = "release-updater")]
+                        &check,
                         &PredefinedMenuItem::separator(app)?,
                         &PredefinedMenuItem::quit(app, None)?,
                     ],
@@ -306,6 +331,10 @@ pub fn run() {
                 app.on_menu_event(|app, event| {
                     if event.id.as_ref() == "show-all" {
                         show_all(app);
+                    }
+                    #[cfg(feature = "release-updater")]
+                    if event.id.as_ref() == "check-updates" {
+                        updates::check(app, true);
                     }
                 });
             }
