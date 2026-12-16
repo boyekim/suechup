@@ -31,10 +31,10 @@ async function openSession() {
   return { editor, onError, session };
 }
 
-const prepare = (payload: number) => events.get('suechup:prepare-update')!({ payload });
-const cancel = (payload: number) => events.get('suechup:cancel-update')!({ payload });
+const prepare = (payload: number) => events.get('suechup:prepare-exit')!({ payload });
+const cancel = (payload: number) => events.get('suechup:cancel-exit')!({ payload });
 
-describe('saving notes before an update', () => {
+describe('saving notes before an update or uninstall', () => {
   afterEach(() => { events.clear(); vi.useRealTimers(); });
 
   it('waits for the save and keeps the editor locked until cancellation or restart', async () => {
@@ -47,7 +47,7 @@ describe('saving notes before an update', () => {
     expect(invoke).not.toHaveBeenCalled();
     finish();
     await vi.advanceTimersByTimeAsync(16_000);
-    expect(invoke.mock.calls).toEqual([['remember_window'], ['acknowledge_update', { id: 5, saved: true }]]);
+    expect(invoke.mock.calls).toEqual([['remember_window'], ['acknowledge_exit', { id: 5, saved: true }]]);
     cancel(4);
     expect(editor.setReadOnly).toHaveBeenCalledTimes(1);
     cancel(5);
@@ -55,12 +55,12 @@ describe('saving notes before an update', () => {
     session.dispose();
   });
 
-  it('does not let an update interrupt Korean text composition', async () => {
+  it('does not let an exit interrupt Korean text composition', async () => {
     const { session, editor } = await openSession();
     editor.view.composing = true;
     prepare(2);
     expect(editor.flush).not.toHaveBeenCalled();
-    expect(invoke).toHaveBeenCalledWith('acknowledge_update', { id: 2, saved: false });
+    expect(invoke).toHaveBeenCalledWith('acknowledge_exit', { id: 2, saved: false });
     session.dispose();
   });
 
@@ -68,8 +68,8 @@ describe('saving notes before an update', () => {
     const { session, editor, onError } = await openSession();
     editor.flush.mockRejectedValueOnce(new Error('disk full'));
     prepare(3);
-    await vi.waitFor(() => expect(invoke).toHaveBeenCalledWith('acknowledge_update', { id: 3, saved: false }));
-    expect(onError).toHaveBeenCalledOnce();
+    await vi.waitFor(() => expect(invoke).toHaveBeenCalledWith('acknowledge_exit', { id: 3, saved: false }));
+    expect(onError).toHaveBeenCalledWith('메모와 창 설정을 저장하지 못해 작업을 멈췄어요.');
     cancel(3);
     expect(editor.setReadOnly).toHaveBeenLastCalledWith(false);
     session.dispose();

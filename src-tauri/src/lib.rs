@@ -1,4 +1,8 @@
 mod database;
+#[cfg(any(target_os = "macos", feature = "release-updater"))]
+mod exit_save;
+#[cfg(target_os = "macos")]
+mod uninstall;
 #[cfg(feature = "release-updater")]
 mod updates;
 
@@ -6,14 +10,27 @@ use database::{Database, Document, Geometry};
 use std::{collections::HashSet, sync::Mutex};
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, State, WebviewWindow};
 
-struct AppData(Mutex<Database>);
+// Uninstall closes SQLite before moving the data directory. Late window
+// events must not reopen the database at the original location.
+struct AppData(Mutex<Option<Database>>);
+
+impl AppData {
+    fn access<T>(
+        &self,
+        action: impl FnOnce(&mut Database) -> Result<T, String>,
+    ) -> Result<T, String> {
+        let mut db = self.0.lock().map_err(|error| error.to_string())?;
+        action(db.as_mut().ok_or("메모 저장소가 닫혔어요.")?)
+    }
+}
+
 #[derive(Default)]
 struct QuitState(Mutex<Option<PendingExit>>);
 
 enum PendingExit {
     Quit(HashSet<String>),
-    #[cfg(feature = "release-updater")]
-    Update(updates::SaveRequest),
+    #[cfg(any(target_os = "macos", feature = "release-updater"))]
+    Saving(exit_save::SaveRequest),
 }
 
 #[tauri::command]
@@ -22,11 +39,7 @@ async fn load_note(
     state: State<'_, AppData>,
     initial_text: String,
 ) -> Result<Document, String> {
-    state
-        .0
-        .lock()
-        .map_err(|error| error.to_string())?
-        .load(window.label(), &initial_text)
+    state.access(|db| db.load(window.label(), &initial_text))
 }
 
 #[tauri::command]
@@ -36,11 +49,7 @@ async fn save_note(
     text: String,
     expected_revision: i64,
 ) -> Result<Document, String> {
-    state.0.lock().map_err(|error| error.to_string())?.save(
-        window.label(),
-        &text,
-        expected_revision,
-    )
+    state.access(|db| db.save(window.label(), &text, expected_revision))
 }
 
 #[tauri::command]
@@ -51,22 +60,21 @@ async fn transfer_line(
     destination_revision: i64,
     line_from_utf16: usize,
 ) -> Result<Vec<Document>, String> {
-    state.0.lock().map_err(|error| error.to_string())?.transfer(
-        window.label(),
-        source_revision,
-        destination_revision,
-        line_from_utf16,
-    )
+    state.access(|db| {
+        db.transfer(
+            window.label(),
+            source_revision,
+            destination_revision,
+            line_from_utf16,
+        )
+    })
 }
 
 fn remember(window: &WebviewWindow, state: &AppData) -> Result<(), String> {
     let position = window.outer_position().map_err(|error| error.to_string())?;
     let size = window.inner_size().map_err(|error| error.to_string())?;
-    state
-        .0
-        .lock()
-        .map_err(|error| error.to_string())?
-        .save_geometry(
+    state.access(|db| {
+        db.save_geometry(
             window.label(),
             &Geometry {
                 x: position.x,
@@ -75,6 +83,7 @@ fn remember(window: &WebviewWindow, state: &AppData) -> Result<(), String> {
                 height: size.height,
             },
         )
+    })
 }
 
 #[tauri::command]
@@ -84,11 +93,7 @@ async fn remember_window(window: WebviewWindow, state: State<'_, AppData>) -> Re
 
 #[tauri::command]
 async fn window_pinned(window: WebviewWindow, state: State<'_, AppData>) -> Result<bool, String> {
-    state
-        .0
-        .lock()
-        .map_err(|error| error.to_string())?
-        .pinned(window.label())
+    state.access(|db| db.pinned(window.label()))
 }
 
 fn apply_window_pin(window: &WebviewWindow, pinned: bool) -> tauri::Result<()> {
@@ -103,17 +108,9 @@ async fn toggle_window_pin(
     window: WebviewWindow,
     state: State<'_, AppData>,
 ) -> Result<bool, String> {
-    let pinned = !state
-        .0
-        .lock()
-        .map_err(|error| error.to_string())?
-        .pinned(window.label())?;
+    let pinned = !state.access(|db| db.pinned(window.label()))?;
     apply_window_pin(&window, pinned).map_err(|error| error.to_string())?;
-    state
-        .0
-        .lock()
-        .map_err(|error| error.to_string())?
-        .set_pinned(window.label(), pinned)?;
+    state.access(|db| db.set_pinned(window.label(), pinned))?;
     Ok(pinned)
 }
 
@@ -162,8 +159,8 @@ fn show_all(app: &AppHandle) {
 
 fn request_quit(app: &AppHandle) {
     if let Ok(mut pending) = app.state::<QuitState>().0.lock() {
-        #[cfg(feature = "release-updater")]
-        if matches!(*pending, Some(PendingExit::Update(_))) {
+        #[cfg(any(target_os = "macos", feature = "release-updater"))]
+        if matches!(*pending, Some(PendingExit::Saving(_))) {
             return;
         }
         *pending = Some(PendingExit::Quit(HashSet::new()));
@@ -219,8 +216,8 @@ pub fn run() {
             toggle_window_pin,
             window_ready,
             acknowledge_quit,
-            #[cfg(feature = "release-updater")]
-            updates::acknowledge_update
+            #[cfg(any(target_os = "macos", feature = "release-updater"))]
+            exit_save::acknowledge_exit
         ])
         .setup(|app| {
             let directory = app.path().app_data_dir()?;
@@ -275,9 +272,11 @@ pub fn run() {
                     apply_window_pin(&window, database.pinned(label)?)?;
                 }
             }
-            app.manage(AppData(Mutex::new(database)));
+            app.manage(AppData(Mutex::new(Some(database))));
 
-            use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
+            #[cfg(target_os = "macos")]
+            use tauri::menu::Submenu;
+            use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
             let show =
                 MenuItem::with_id(app, "show-all", "모든 포스트잇 보기", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "Suechup 종료", true, None::<&str>)?;
@@ -286,6 +285,8 @@ pub fn run() {
             let notes = MenuItem::with_id(app, "show-notes", "NOTES 보기", true, None::<&str>)?;
             #[cfg(feature = "release-updater")]
             let check = updates::setup(app)?;
+            #[cfg(target_os = "macos")]
+            let uninstall = MenuItem::with_id(app, "uninstall", "쑤첩 제거…", true, None::<&str>)?;
             let tray_menu = Menu::with_items(
                 app,
                 &[
@@ -296,6 +297,10 @@ pub fn run() {
                     &PredefinedMenuItem::separator(app)?,
                     #[cfg(feature = "release-updater")]
                     &check,
+                    #[cfg(target_os = "macos")]
+                    &uninstall,
+                    #[cfg(target_os = "macos")]
+                    &PredefinedMenuItem::separator(app)?,
                     &quit,
                 ],
             )?;
@@ -333,6 +338,7 @@ pub fn run() {
                         &show,
                         #[cfg(feature = "release-updater")]
                         &check,
+                        &uninstall,
                         &PredefinedMenuItem::separator(app)?,
                         &PredefinedMenuItem::quit(app, None)?,
                     ],
@@ -353,6 +359,9 @@ pub fn run() {
                 )?;
                 app.set_menu(Menu::with_items(app, &[&app_menu, &edit_menu])?)?;
                 app.on_menu_event(|app, event| {
+                    if event.id.as_ref() == "uninstall" {
+                        uninstall::request(app);
+                    }
                     if event.id.as_ref() == "show-all" {
                         show_all(app);
                     }

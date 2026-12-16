@@ -61,9 +61,8 @@ fn update(connection: &Connection, document: &Document, text: &str) -> Result<Do
 
 fn task_body(raw: &str) -> &str {
     let mut marker = raw.trim_start_matches([' ', '\t']);
-    let bullet = marker.starts_with(['-', '*', '+']);
-    if bullet {
-        let tail = &marker[1..];
+    let after_bullet = marker.strip_prefix(['-', '*', '+', '·', '•']);
+    if let Some(tail) = after_bullet {
         if !tail.starts_with([' ', '\t']) {
             return raw;
         }
@@ -75,13 +74,13 @@ fn task_body(raw: &str) -> &str {
     }
     let end = if bytes.get(1) == Some(&b']') {
         2
-    } else if bytes.len() >= 3 && [b' ', b'x', b'X'].contains(&bytes[1]) && bytes[2] == b']' {
+    } else if bytes.len() >= 3 && b" xX".contains(&bytes[1]) && bytes[2] == b']' {
         3
     } else {
         return raw;
     };
     let following = &marker[end..];
-    if !bullet && following.starts_with(['(', '[']) {
+    if after_bullet.is_none() && following.starts_with(['(', '[']) {
         return raw;
     }
     if following.starts_with([' ', '\t']) {
@@ -321,7 +320,9 @@ mod tests {
 
     #[test]
     fn shorthand_checkboxes_copy_and_move_with_formatting_intact() {
-        for marker in ["[]", "[ ]", "[x]", "[X]", "- []", "* [ ]", "+ [x]"] {
+        for marker in [
+            "[]", "[ ]", "[x]", "[X]", "- []", "* [ ]", "+ [x]", "· [ ]", "• [x]",
+        ] {
             let mut db = database();
             let original = format!("{marker} **중요한 할 일**");
             let todo = db.load("todo", &original).unwrap();

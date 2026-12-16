@@ -1,23 +1,16 @@
-use super::{PendingExit, QuitState};
+use super::exit_save;
 use semver::Version;
-use std::{
-    collections::HashSet,
-    fs,
-    path::Path,
-    sync::atomic::{AtomicU32, Ordering},
-    time::Duration,
-};
-use tauri::{menu::MenuItem, AppHandle, Emitter, Manager, State, WebviewWindow, Wry};
+use std::{fs, path::Path, time::Duration};
+use tauri::{menu::MenuItem, AppHandle, Manager, Wry};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
 use tauri_plugin_updater::{Update, UpdaterExt};
 use tokio::{
     sync::{oneshot, Mutex},
-    time::{sleep, timeout},
+    time::sleep,
 };
 
 const DAY: Duration = Duration::from_secs(24 * 60 * 60);
 const CHECK: &str = "업데이트 확인…";
-const PANES: [&str; 3] = ["todo", "inbox", "notes"];
 
 struct CheckMenu(Mutex<MenuItem<Wry>>);
 
@@ -140,84 +133,14 @@ async fn run(app: &AppHandle, manual: bool, menu: &MenuItem<Wry>) -> Result<(), 
     install(app, update, bytes).await
 }
 
-// Windows can exit directly inside install(). All three editors, including hidden
-// windows, must stay read-only from the save acknowledgement until restart.
-pub struct SaveRequest {
-    id: u32,
-    pending: HashSet<&'static str>,
-    done: Option<oneshot::Sender<bool>>,
-}
-
-impl SaveRequest {
-    fn new(id: u32) -> (Self, oneshot::Receiver<bool>) {
-        let (done, result) = oneshot::channel();
-        (
-            Self {
-                id,
-                pending: PANES.into_iter().collect(),
-                done: Some(done),
-            },
-            result,
-        )
-    }
-
-    fn acknowledge(&mut self, id: u32, pane: &str, saved: bool) {
-        if id != self.id || !self.pending.remove(pane) {
-            return;
-        }
-        if !saved || self.pending.is_empty() {
-            if let Some(done) = self.done.take() {
-                let _ = done.send(saved);
-            }
-        }
-    }
-}
-
-#[tauri::command]
-pub fn acknowledge_update(
-    window: WebviewWindow,
-    state: State<'_, QuitState>,
-    id: u32,
-    saved: bool,
-) {
-    if let Ok(mut pending) = state.0.lock() {
-        if let Some(PendingExit::Update(request)) = pending.as_mut() {
-            request.acknowledge(id, window.label(), saved);
-        }
-    }
-}
-
 async fn install(app: &AppHandle, update: Update, bytes: Vec<u8>) -> Result<(), &'static str> {
-    static NEXT_ID: AtomicU32 = AtomicU32::new(1);
-    let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-    let state = app.state::<QuitState>();
-    let (request, result) = SaveRequest::new(id);
-    {
-        let mut pending = state
-            .0
-            .lock()
-            .map_err(|_| "종료 상태를 확인하지 못했어요.")?;
-        if pending.is_some() {
-            return Ok(());
-        }
-        *pending = Some(PendingExit::Update(request));
+    let id = exit_save::prepare(app).await?;
+    if update.install(bytes).is_err() {
+        exit_save::cancel(app, id);
+        return Err("업데이트를 설치하지 못했어요. 현재 버전을 계속 사용해 주세요.");
     }
-
-    let all_saved = app.emit("suechup:prepare-update", id).is_ok()
-        && matches!(timeout(Duration::from_secs(15), result).await, Ok(Ok(true)));
-    let error = if !all_saved {
-        "모든 포스트잇의 저장을 확인하지 못해 업데이트를 멈췄어요. 메모를 확인한 뒤 다시 시도해 주세요."
-    } else if update.install(bytes).is_err() {
-        "업데이트를 설치하지 못했어요. 잠시 후 다시 시도해 주세요."
-    } else {
-        app.request_restart();
-        return Ok(());
-    };
-    if let Ok(mut pending) = state.0.lock() {
-        *pending = None;
-    }
-    let _ = app.emit("suechup:cancel-update", id);
-    Err(error)
+    app.request_restart();
+    Ok(())
 }
 
 #[cfg(test)]
@@ -248,26 +171,5 @@ mod tests {
             .set_modified(std::time::SystemTime::now() - DAY)
             .unwrap();
         assert!(!deferred(&file, "1.0.0"));
-    }
-
-    #[test]
-    fn waits_for_all_three_distinct_windows_in_the_current_attempt() {
-        let (mut request, mut result) = SaveRequest::new(2);
-        for pane in ["todo", "todo", "inbox", "unknown"] {
-            request.acknowledge(2, pane, true);
-        }
-        request.acknowledge(1, "notes", true);
-        assert!(result.try_recv().is_err());
-        request.acknowledge(2, "notes", true);
-        assert!(result.try_recv().unwrap());
-    }
-
-    #[test]
-    fn save_failure_aborts_even_if_other_windows_succeed() {
-        let (mut request, mut result) = SaveRequest::new(1);
-        request.acknowledge(1, "inbox", false);
-        request.acknowledge(1, "todo", true);
-        request.acknowledge(1, "notes", true);
-        assert!(!result.try_recv().unwrap());
     }
 }
