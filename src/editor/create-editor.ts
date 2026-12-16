@@ -1,12 +1,13 @@
-import { Annotation, Compartment, EditorState, Transaction, type Extension, type Range, type Text } from '@codemirror/state';
+import { Annotation, Compartment, EditorState, Transaction, countColumn, type Extension, type Line, type Range, type Text } from '@codemirror/state';
 import {
-  Decoration, EditorView, ViewPlugin, WidgetType, drawSelection, keymap,
+  Decoration, EditorView, ViewPlugin, WidgetType, drawSelection, keymap, runScopeHandlers,
   type DecorationSet, type ViewUpdate,
 } from '@codemirror/view';
-import { defaultKeymap, history, historyKeymap, undo } from '@codemirror/commands';
+import { defaultKeymap, history, historyKeymap, indentWithTab, undo } from '@codemirror/commands';
+import { deleteMarkupBackward } from '@codemirror/lang-markdown';
 import { syntaxTree } from '@codemirror/language';
-import { checklistEnter, lineDeletion, makeTaskLine, parseChecklist, taskText, textDifference, todayText } from './document';
-import { inCode, markdownKeymap, markdownRendering, markdownSupport, toggleInlineStyle } from './markdown';
+import { lineDeletion, makeTaskLine, parseChecklist, textDifference, todayText } from './document';
+import { bullet, continueNoteList, inCode, markdownRendering, markdownSupport, toggleInlineStyle } from './markdown';
 import type { LineAction, NoteStorage, PaneId, SaveStatus } from '../types';
 
 interface Options {
@@ -111,15 +112,17 @@ class LineActions extends WidgetType {
   ignoreEvent() { return true; }
 }
 
-function checklistRendering(pane: PaneId, onAction: Options['onAction']): Extension {
+function noteLineRendering(pane: PaneId, onAction: Options['onAction']): Extension {
   return ViewPlugin.fromClass(class {
     decorations: DecorationSet;
+    atomic = Decoration.none;
     constructor(view: EditorView) { this.decorations = this.build(view); }
     update(update: ViewUpdate) {
       if (update.docChanged || update.viewportChanged || syntaxTree(update.startState) !== syntaxTree(update.state)) this.decorations = this.build(update.view);
     }
     build(view: EditorView) {
       const decorations: Range<Decoration>[] = [];
+      const checkboxes: Range<Decoration>[] = [];
       const visited = new Set<number>();
       // Deliberately visit visible ranges, not the entire document.
       for (const range of view.visibleRanges) {
@@ -127,42 +130,83 @@ function checklistRendering(pane: PaneId, onAction: Options['onAction']): Extens
           const line = view.state.doc.lineAt(position);
           if (!visited.has(line.from)) {
             visited.add(line.from);
-            const code = inCode(view.state, line.from);
-            const task = code ? null : parseChecklist(line.text);
+            const marker = listMarker(line);
+            const code = inCode(view.state, marker.from);
+            const task = code ? null : marker.task;
+            if (!code && marker.to > line.from) {
+              const columns = countColumn(line.text, view.state.tabSize, marker.from - line.from);
+              if (columns) decorations.push(Decoration.mark({ class: 'note-indent' }).range(line.from, marker.from));
+              if (!task && marker.dot) decorations.push(bullet.range(marker.from, marker.from + 1));
+              const width = task ? 'var(--checkbox-width)' : marker.to > marker.from ? '1.2em' : '0px';
+              decorations.push(Decoration.line({ attributes: {
+                class: 'hanging-line', style: `--indent-columns: ${columns}; --marker-width: ${width}`,
+              } }).range(line.from));
+            }
             if (task) {
-              decorations.push(Decoration.replace({ widget: new Checkbox(task.checked, task.content) }).range(line.from + task.indent.length, line.from + task.prefix.length));
+              const checkbox = Decoration.replace({ widget: new Checkbox(task.checked, task.content) }).range(marker.from, marker.to);
+              decorations.push(checkbox);
+              checkboxes.push(checkbox);
               if (task.checked) decorations.push(Decoration.line({ class: 'checked-line' }).range(line.from));
             }
             if (!code && pane !== 'notes' && (task || (pane === 'inbox' && line.text.trim()))) {
               decorations.push(Decoration.line({ class: 'action-line' }).range(line.from));
-              decorations.push(Decoration.widget({ widget: new LineActions(pane, taskText(line.text), onAction), side: 1 }).range(line.to));
+              decorations.push(Decoration.widget({ widget: new LineActions(pane, task?.content ?? line.text, onAction), side: 1 }).range(line.to));
             }
           }
           position = line.to + 1;
         }
       }
+      this.atomic = Decoration.set(checkboxes, true);
       return Decoration.set(decorations, true);
     }
   }, {
     decorations: plugin => plugin.decorations,
-    provide: plugin => EditorView.atomicRanges.of(view => view.plugin(plugin)?.decorations ?? Decoration.none),
+    provide: plugin => EditorView.atomicRanges.of(view => view.plugin(plugin)?.atomic ?? Decoration.none),
   });
+}
+
+/** The marker follows the indentation. Plain lines have an empty marker. */
+function listMarker(line: Line) {
+  const task = parseChecklist(line.text);
+  const [prefix, indent, symbol] = /^([ \t]*)(?:([-*+·•])[ \t])?/.exec(line.text)!;
+  return {
+    from: line.from + indent.length, to: line.from + (task?.prefix ?? prefix).length,
+    dot: symbol === '·' || symbol === '•', task,
+  };
 }
 
 function toggleChecklist(view: EditorView): boolean {
   if (view.state.readOnly) return false;
   const selection = view.state.selection.main;
   const line = view.state.doc.lineAt(selection.head);
-  const task = parseChecklist(line.text);
-  if (task) {
-    const from = line.from + task.indent.length;
-    const to = line.from + task.prefix.length;
-    view.dispatch({ changes: { from, to, insert: '' }, selection: { anchor: Math.max(from, selection.head - (to - from)) }, userEvent: 'input.list' });
-  } else {
-    view.dispatch({ changes: { from: line.from, insert: '- [ ] ' }, selection: { anchor: selection.head + 6 }, userEvent: 'input.list' });
-  }
+  const { from, to, task } = listMarker(line);
+  const insert = task ? '' : '- [ ] ';
+  const anchor = from + insert.length + Math.max(0, selection.head - to);
+  view.dispatch({ changes: { from, to, insert }, selection: { anchor }, userEvent: 'input.list' });
   view.focus();
   return true;
+}
+
+function listEnter(view: EditorView): boolean {
+  return !view.composing && continueNoteList(view);
+}
+
+function compositionKeys(): Extension {
+  // WebKit can deliver the first keydown after compositionend as part of the IME.
+  // If CodeMirror skipped that key, Tab would move focus out of the note.
+  const afterComposition = (event: KeyboardEvent) => {
+    if (event.key !== 'Tab' || event.isComposing || event.keyCode === 229 || event.defaultPrevented) return;
+    const view = EditorView.findFromDOM(event.target as HTMLElement);
+    if (view && event.target === view.contentDOM && runScopeHandlers(view, event, 'editor')) event.preventDefault();
+  };
+  return EditorView.domEventHandlers({
+    compositionend: (_, view) => {
+      view.contentDOM.addEventListener('keydown', afterComposition, { once: true });
+    },
+    // A paragraph break may also arrive without a usable keydown.
+    beforeinput: (event, view) =>
+      event.inputType === 'insertParagraph' && event.cancelable && !event.isComposing && listEnter(view),
+  });
 }
 
 export function createNoteEditor(options: Options): NoteEditor {
@@ -200,8 +244,10 @@ export function createNoteEditor(options: Options): NoteEditor {
         EditorView.contentAttributes.of({ 'aria-label': `${options.pane.toUpperCase()} 편집기`, 'aria-multiline': 'true', spellcheck: 'false', autocapitalize: 'off' }),
         markdownSupport,
         markdownRendering(),
-        checklistRendering(options.pane, options.onAction),
+        noteLineRendering(options.pane, options.onAction),
+        compositionKeys(),
         keymap.of([
+          indentWithTab,
           { key: 'Mod-b', run: editor => toggleInlineStyle(editor, 'bold') },
           { key: 'Mod-i', run: editor => toggleInlineStyle(editor, 'italic') },
           { key: 'Mod-Shift-x', run: editor => toggleInlineStyle(editor, 'strike') },
@@ -209,30 +255,23 @@ export function createNoteEditor(options: Options): NoteEditor {
           { key: 'Mod-Enter', run: editor => {
             if (editor.state.readOnly) return false;
             const line = editor.state.doc.lineAt(editor.state.selection.main.head), task = parseChecklist(line.text);
-            if (!task || inCode(editor.state, line.from)) return false;
+            if (!task || inCode(editor.state, line.from + task.indent.length)) return false;
             const position = line.from + task.checkedOffset;
             editor.dispatch({ changes: { from: position, to: position + task.checkedLength, insert: task.checked ? ' ' : 'x' }, userEvent: 'input.check' });
             return true;
           } },
-          { key: 'Enter', run: editor => {
-            if (editor.composing || editor.state.readOnly) return false;
-            const selection = editor.state.selection.main, line = editor.state.doc.lineAt(selection.from);
-            if (inCode(editor.state, selection.from)) return false;
-            if (selection.to > line.to) return false;
-            const edit = checklistEnter(line.text, line.from, selection.from, selection.to);
-            if (!edit) return false;
-            editor.dispatch({ changes: { from: edit.from, to: edit.to, insert: edit.insert }, selection: { anchor: edit.anchor }, userEvent: 'input' });
-            return true;
-          } },
+          { key: 'Enter', run: listEnter },
           { key: 'Backspace', run: editor => {
             if (editor.state.readOnly) return false;
-            const selection = editor.state.selection.main, line = editor.state.doc.lineAt(selection.head), task = parseChecklist(line.text);
-            if (!selection.empty || !task || inCode(editor.state, line.from) || selection.head !== line.from + task.prefix.length) return false;
-            const from = line.from + task.indent.length;
-            editor.dispatch({ changes: { from, to: line.from + task.prefix.length, insert: '' }, selection: { anchor: from }, userEvent: 'delete.backward' });
+            const selection = editor.state.selection.main;
+            if (!selection.empty) return false;
+            const { from, to } = listMarker(editor.state.doc.lineAt(selection.head));
+            if (from === to || selection.head !== to) return deleteMarkupBackward(editor);
+            if (inCode(editor.state, from)) return false;
+            editor.dispatch({ changes: { from, to }, selection: { anchor: from }, userEvent: 'delete.backward' });
             return true;
           } },
-          ...markdownKeymap, ...historyKeymap, ...defaultKeymap,
+          ...historyKeymap, ...defaultKeymap,
         ]),
         EditorView.updateListener.of(update => {
           if (!update.docChanged) return;

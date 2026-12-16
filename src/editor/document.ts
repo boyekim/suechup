@@ -8,10 +8,10 @@ export interface ChecklistLine {
 }
 
 export function parseChecklist(text: string): ChecklistLine | null {
-  const match = /^([ \t]*)(?:[-*+][ \t]+)?\[([ xX]?)\](?:[ \t])?/.exec(text);
+  const match = /^([ \t]*)(?:[-*+·•][ \t]+)?\[([ xX]?)\](?:[ \t])?/.exec(text);
   if (!match) return null;
   // Preserve Markdown links such as [x](url) and [x][reference].
-  if (!/[-*+]/.test(match[0]) && match[0].endsWith(']') && ['(', '['].includes(text[match[0].length])) return null;
+  if (match[0][match[1].length] === '[' && match[0].endsWith(']') && ['(', '['].includes(text[match[0].length])) return null;
   return {
     indent: match[1],
     prefix: match[0],

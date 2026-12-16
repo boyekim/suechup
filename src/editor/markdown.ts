@@ -1,9 +1,9 @@
-import { EditorSelection, type EditorState, type Extension, type Range } from '@codemirror/state';
-import { markdown, markdownKeymap } from '@codemirror/lang-markdown';
+import { EditorSelection, type EditorState, type Extension, type Range, type StateCommand } from '@codemirror/state';
+import { insertNewlineContinueMarkupCommand, markdown } from '@codemirror/lang-markdown';
 import { syntaxTree } from '@codemirror/language';
 import { Autolink, Strikethrough, TaskList } from '@lezer/markdown';
-import { Decoration, EditorView, ViewPlugin, type DecorationSet, type ViewUpdate } from '@codemirror/view';
-import { parseChecklist } from './document';
+import { Decoration, EditorView, ViewPlugin, WidgetType, type DecorationSet, type ViewUpdate } from '@codemirror/view';
+import { checklistEnter, parseChecklist } from './document';
 
 export const markdownSupport = markdown({
   extensions: [Autolink, Strikethrough, TaskList],
@@ -11,7 +11,6 @@ export const markdownSupport = markdown({
   completeHTMLTags: false,
   pasteURLAsLink: false,
 });
-export { markdownKeymap };
 
 export function inCode(state: EditorState, position: number): boolean {
   for (let node = syntaxTree(state).resolveInner(position, 1); node; node = node.parent!) {
@@ -19,6 +18,56 @@ export function inCode(state: EditorState, position: number): boolean {
   }
   return false;
 }
+
+// An empty second item should end the list, not insert a blank line above it.
+const continueMarkdown = insertNewlineContinueMarkupCommand({ nonTightLists: false });
+
+export const continueNoteList: StateCommand = target => {
+  const { state, dispatch } = target;
+  const selection = state.selection.main;
+  const line = state.doc.lineAt(selection.from);
+  const indent = /^[ \t]*/.exec(line.text)![0];
+  const marker = line.from + indent.length;
+  if (state.readOnly || selection.to > line.to || inCode(state, marker) || inCode(state, selection.from)) return false;
+
+  const edit = checklistEnter(line.text, line.from, selection.from, selection.to);
+  if (edit) {
+    dispatch(state.update({
+      changes: { from: edit.from, to: edit.to, insert: edit.insert },
+      selection: { anchor: edit.anchor }, scrollIntoView: true, userEvent: 'input',
+    }));
+    return true;
+  }
+
+  // Complete a bare marker or shorthand like "-메모" on Enter.
+  const item = line.text.slice(indent.length);
+  const shorthand = selection.head === line.to && /^[-·•](?:$|\p{L})/u.test(item);
+  const dot = /^[·•][ \t]/.test(item) && selection.head >= marker + 2;
+  if (selection.empty && (shorthand || dot)) {
+    // Old guides used literal dots. Only canonicalize the item being edited.
+    const empty = dot && !item.slice(1).trim();
+    const changes = empty
+      ? state.changes({ from: line.from, to: line.to, insert: indent ? indent.replace(/(?: {1,2}|\t)$/, '') + '- ' : '' })
+      : state.changes([
+        { from: marker, to: marker + (dot ? 2 : 1), insert: '- ' },
+        { from: selection.head, insert: item.length === 1 ? '' : `\n${indent}- ` },
+      ]);
+    dispatch(state.update({
+      changes, selection: { anchor: changes.mapPos(selection.head, 1) },
+      scrollIntoView: true, userEvent: 'input',
+    }));
+    return true;
+  }
+  if (continueMarkdown(target)) return true;
+  // Immediately below a paragraph Markdown treats a lone dash as a heading underline.
+  if (selection.empty && selection.head === line.to && /^-[ \t]+$/.test(item)) {
+    dispatch(state.update({
+      changes: { from: marker, to: line.to }, selection: { anchor: marker }, userEvent: 'input',
+    }));
+    return true;
+  }
+  return false;
+};
 
 type InlineStyle = 'bold' | 'italic' | 'strike' | 'code';
 const inlineStyles = {
@@ -81,6 +130,16 @@ export function toggleInlineStyle(view: EditorView, style: InlineStyle): boolean
   return true;
 }
 
+class Bullet extends WidgetType {
+  toDOM() {
+    const mark = document.createElement('span');
+    mark.className = 'md-list-mark md-bullet';
+    mark.textContent = '•';
+    return mark;
+  }
+}
+export const bullet = Decoration.replace({ widget: new Bullet() });
+
 /** Style and hide source punctuation only in the visible part of the document. */
 export function markdownRendering(): Extension {
   return ViewPlugin.fromClass(class {
@@ -123,6 +182,14 @@ export function markdownRendering(): Extension {
             for (const child of [...node.getChildren('URL'), ...node.getChildren('LinkTitle')]) punctuation(child.from, child.to, active(node.from, node.to));
           }
           if (/^(ATX|Setext)Heading[1-6]$/.test(node.name)) {
+            // Don't restyle the preceding paragraph while starting a dash list.
+            const underline = node.name === 'SetextHeading2' && node.getChild('HeaderMark');
+            if (underline && underline.to - underline.from === 1) {
+              if (underline.to < node.to && !active(underline.from, underline.to)) {
+                decorations.push(bullet.range(underline.from, underline.to));
+              }
+              return;
+            }
             const line = view.state.doc.lineAt(node.from);
             decorations.push(Decoration.line({ class: `md-heading md-h${node.name.slice(-1)}` }).range(line.from));
             for (const mark of node.getChildren('HeaderMark')) {
@@ -140,7 +207,11 @@ export function markdownRendering(): Extension {
           }
           if (node.name === 'ListMark') {
             const line = view.state.doc.lineAt(node.from);
-            if (!parseChecklist(line.text)) decorations.push(Decoration.mark({ class: 'md-list-mark' }).range(node.from, node.to));
+            if (parseChecklist(line.text)) return;
+            const unordered = node.parent?.parent?.name === 'BulletList';
+            const mark = unordered && node.to < line.to && !active(node.from, node.to)
+              ? bullet : Decoration.mark({ class: 'md-list-mark' });
+            decorations.push(mark.range(node.from, node.to));
           }
           if (node.name === 'FencedCode' || node.name === 'CodeBlock') {
             const start = Math.max(node.from, visible.from);

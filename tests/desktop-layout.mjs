@@ -16,19 +16,164 @@ after(async () => {
 });
 
 // Exercise the built desktop UI without reading or writing a user's notes.
-function mockTodoWindow() {
+function mockTodoWindow(text = '- [ ] 산책하기\n- [ ] 책 읽기') {
   window.isTauri = true;
   window.__TAURI_INTERNALS__ = {
     metadata: { currentWindow: { label: 'todo' } },
     transformCallback: () => 1,
     invoke: async (command, args) => {
-      if (command === 'load_note') return { id: 'todo', text: '- [ ] 산책하기\n- [ ] 책 읽기', revision: 1 };
-      if (command === 'save_note') return { id: 'todo', text: args.text, revision: args.expectedRevision + 1 };
+      if (command === 'load_note') return { id: 'todo', text, revision: 1 };
+      if (command === 'save_note') {
+        window.savedText = args.text;
+        return { id: 'todo', text: args.text, revision: args.expectedRevision + 1 };
+      }
       if (command === 'window_pinned') return false;
       if (command === 'toggle_window_pin') throw new Error('창을 고정하지 못했어요. '.repeat(30));
     },
   };
 }
+
+test('Enter, Tab and Shift+Tab edit bullets and save Markdown without moving focus', async t => {
+  const page = await browser.newPage({ viewport: { width: todo.width, height: todo.height } });
+  t.after(() => page.close());
+  await page.addInitScript(mockTodoWindow, '');
+  await page.goto(server.resolvedUrls.local[0]);
+  const editor = page.locator('.cm-content');
+  const lines = editor.locator('.cm-line');
+  await editor.focus();
+  await page.keyboard.press('Minus');
+  await page.keyboard.press('Enter');
+  assert.deepEqual(await lines.allTextContents(), ['• ']);
+  await page.keyboard.insertText('상위');
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Tab');
+  await page.keyboard.insertText('하위');
+  await page.keyboard.press('Enter');
+  assert.deepEqual(await lines.allTextContents(), ['• 상위', '  • 하위', '  • ']);
+  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.insertText('다음');
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Enter');
+  await page.keyboard.insertText('본문');
+  assert.deepEqual(await lines.allTextContents(), ['• 상위', '  • 하위', '• 다음', '본문']);
+  await page.locator('.status-saved').waitFor();
+  assert.equal(await page.evaluate(() => window.savedText), '- 상위\n  - 하위\n- 다음\n본문');
+
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.press('Tab');
+  assert.deepEqual(await lines.allTextContents(), ['  - 상위', '    - 하위', '  - 다음', '  본문']);
+  await page.keyboard.press('Shift+Tab');
+  assert.deepEqual(await lines.allTextContents(), ['- 상위', '  - 하위', '- 다음', '본문']);
+  assert.ok(await editor.evaluate(element => element === document.activeElement));
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Tab');
+  assert.ok(await editor.evaluate(element => element !== document.activeElement));
+});
+
+test('starting a dash list keeps the bold line above it at body size', async t => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  await page.addInitScript(mockTodoWindow, '');
+  await page.goto(server.resolvedUrls.local[0]);
+  const editor = page.locator('.cm-content');
+  await editor.focus();
+  await page.keyboard.insertText('**해야하는 것**');
+  await page.keyboard.press('Enter');
+
+  const bodySize = await editor.evaluate(element => getComputedStyle(element).fontSize);
+  const checkBold = async () => {
+    const style = await editor.locator('.md-bold').first().evaluate(element => {
+      const { fontSize, fontWeight } = getComputedStyle(element);
+      return { fontSize, fontWeight };
+    });
+    assert.deepEqual(style, { fontSize: bodySize, fontWeight: '700' });
+  };
+  await page.keyboard.press('Minus');
+  await checkBold();
+  await page.keyboard.press('Space');
+  await checkBold();
+  assert.equal(await editor.locator('.cm-line').last().textContent(), '• ');
+  await page.keyboard.press('ArrowUp');
+  await checkBold();
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.insertText('엥?');
+  await checkBold();
+  assert.equal(await editor.locator('.cm-line').last().textContent(), '• 엥?');
+});
+
+test('existing middle dots and Markdown bullets look and edit alike', async t => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  await page.addInitScript(mockTodoWindow, '기획 · 개발\n```\n· 코드\n```\n- 일정\n· 안내');
+  await page.goto(server.resolvedUrls.local[0]);
+  const editor = page.locator('.cm-content');
+  await editor.waitFor();
+  const lines = editor.locator('.cm-line');
+  assert.deepEqual((await lines.allTextContents()).slice(-2), ['• 일정', '• 안내']);
+  const bullets = await editor.locator('.md-bullet').evaluateAll(marks => marks.map(m => m.getBoundingClientRect().x));
+  assert.equal(bullets.length, 2);
+  assert.equal(bullets[0], bullets[1]);
+  await editor.focus();
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Tab');
+  await page.keyboard.insertText('하위');
+  assert.equal(await lines.last().textContent(), '  • 하위');
+  await page.locator('.status-saved').waitFor();
+  assert.equal(await page.evaluate(() => window.savedText), '기획 · 개발\n```\n· 코드\n```\n- 일정\n- 안내\n  - 하위');
+});
+
+test('a native paragraph break continues a list once after composition and preserves task indentation', async t => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  await page.addInitScript(mockTodoWindow, '');
+  await page.goto(server.resolvedUrls.local[0]);
+  const editor = page.locator('.cm-content');
+  await editor.focus();
+  await page.keyboard.insertText('- 메모');
+  const paragraph = composing => editor.evaluate((element, isComposing) => element.dispatchEvent(
+    new InputEvent('beforeinput', { inputType: 'insertParagraph', bubbles: true, cancelable: true, isComposing }),
+  ), composing);
+  assert.equal(await paragraph(true), true);
+  await editor.dispatchEvent('compositionend');
+  assert.equal(await paragraph(false), false);
+  await page.keyboard.press('Tab');
+  await page.keyboard.insertText('할 일');
+  await page.locator('.checklist-button').click();
+  await page.keyboard.press('Enter');
+  assert.equal(await editor.getByRole('checkbox').count(), 2);
+  await page.locator('.status-saved').waitFor();
+  assert.equal(await page.evaluate(() => window.savedText), '- 메모\n  - [ ] 할 일\n  - [ ] ');
+});
+
+test('wrapped items align under the text and Backspace keeps the indentation', async t => {
+  const page = await browser.newPage({ viewport: { width: todo.minWidth, height: todo.height } });
+  t.after(() => page.close());
+  await page.addInitScript(mockTodoWindow, '');
+  await page.goto(server.resolvedUrls.local[0]);
+  const editor = page.locator('.cm-content');
+  await editor.focus();
+  await page.keyboard.insertText('- 상위');
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Tab');
+  await page.keyboard.insertText('길게 쓴 메모가 여러 줄에 걸쳐도 같은 항목의 본문은 나란히 보여요.');
+  const positions = await editor.locator('.cm-line').last().evaluate(line => {
+    const text = line.lastChild;
+    const range = document.createRange();
+    range.setStart(text, text.textContent.indexOf('길'));
+    range.setEnd(text, text.length);
+    return [...range.getClientRects()].map(rect => rect.left);
+  });
+  assert.ok(positions.length > 1 && Math.abs(positions[0] - positions[1]) < 2);
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Backspace');
+  await page.keyboard.insertText('일반 문장');
+  assert.equal(await editor.locator('.cm-line').last().textContent(), '  일반 문장');
+  await page.keyboard.press('Shift+Tab');
+  assert.equal(await editor.locator('.cm-line').last().textContent(), '일반 문장');
+});
 
 for (const [width, height, deviceScaleFactor] of [
   [todo.width, todo.height, 1],

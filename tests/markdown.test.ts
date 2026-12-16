@@ -1,11 +1,48 @@
 import { EditorSelection, EditorState } from '@codemirror/state';
 import { syntaxTree } from '@codemirror/language';
 import { describe, expect, it } from 'vitest';
-import { inCode, inlineStyleTransaction, markdownSupport } from '../src/editor/markdown';
+import { continueNoteList, inCode, inlineStyleTransaction, markdownSupport } from '../src/editor/markdown';
 
 function state(doc: string, from = 0, to = from) {
   return EditorState.create({ doc, selection: EditorSelection.range(from, to), extensions: [markdownSupport] });
 }
+
+describe('list editing', () => {
+  it.each([
+    ['-', '- '],
+    ['메모\n-', '메모\n- '],
+    ['메모\n- ', '메모\n'],
+    ['-첫째', '- 첫째\n- '],
+    ['- 첫째', '- 첫째\n- '],
+    ['·', '- '],
+    ['·첫째', '- 첫째\n- '],
+    ['· 첫째', '- 첫째\n- '],
+    ['· 첫째\n· 둘째', '· 첫째\n- 둘째\n- '],
+    ['· 첫째\n· ', '· 첫째\n'],
+    ['· 상위\n  · 하위', '· 상위\n  - 하위\n  - '],
+    ['· 상위\n  · ', '· 상위\n- '],
+    ['• 첫째', '- 첫째\n- '],
+    ['- 첫째\n- ', '- 첫째\n'],
+    ['- 상위\n  - 하위', '- 상위\n  - 하위\n  - '],
+    ['- 상위\n  - 하위\n  - ', '- 상위\n  - 하위\n- '],
+    ['- 상위\n  - [x] 완료', '- 상위\n  - [x] 완료\n  - [ ] '],
+    ['* 메모', '* 메모\n* '],
+    ['+ 메모', '+ 메모\n+ '],
+    ['1. 순서', '1. 순서\n2. '],
+    ['> 인용', '> 인용\n> '],
+  ])('continues or exits %j and places the caret after the marker', (doc, expected) => {
+    let current = state(doc, doc.length);
+    expect(continueNoteList({ state: current, dispatch: tr => { current = tr.state; } })).toBe(true);
+    expect(current.doc.toString()).toBe(expected);
+    expect(current.selection.main.head).toBe(expected.length);
+  });
+
+  it.each(['일반 메모', '기획 · 개발', '-3도', '---', '    - 코드', '```\n· 코드', '```\n-코드', '```\n- [ ] 그대로', '```\n- 항목\n```'])(
+    'leaves %j to the normal newline command', doc => {
+      expect(continueNoteList({ state: state(doc, doc.length), dispatch: () => { throw new Error('unexpected edit'); } })).toBe(false);
+    },
+  );
+});
 
 describe('Markdown editing', () => {
   it('adds bold to a selection, keeps that selection, and removes it with the same command', () => {

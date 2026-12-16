@@ -27,13 +27,21 @@ button:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
 .icon-button { display: inline-flex; align-items: center; justify-content: center; background: transparent; border: none; border-radius: 4px; width: 26px; height: 26px; padding: 3px; }
 .icon-button:hover { background: var(--note-line); }
 .editor-mount { flex: 1; min-height: 0; position: relative; }
-.cm-editor { height: 100%; background: transparent; font-size: 14px; }
+.cm-editor { --checkbox-width: 22px; height: 100%; background: transparent; font-size: 14px; }
 .cm-editor.cm-focused { outline: none; }
 .note .cm-editor .cm-scroller { font-family: -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Segoe UI', sans-serif; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--note-line) transparent; }
 .cm-scroller::-webkit-scrollbar { width: 6px; height: 6px; }
 .cm-scroller::-webkit-scrollbar-thumb { background: var(--note-line); border-radius: 5px; }
 .note .cm-editor .cm-content { font-family: inherit; padding: 14px 20px 40px; min-height: 100%; caret-color: var(--note-ink); }
 .note .cm-editor .cm-line { padding: 3px 0; line-height: 1.85; min-height: 30px; }
+/* Match the leading spaces in Courier New so wrapped text aligns with the first word. */
+.note-indent { font-family: 'Courier New', monospace; }
+.note .cm-editor .cm-line.hanging-line {
+  --hanging: min(50%, calc(var(--indent-columns) * .6em + var(--marker-width)));
+  padding-left: var(--hanging);
+  text-indent: calc(-1 * var(--hanging));
+}
+.hanging-line .task-actions, .hanging-line .task-checkbox, .md-bullet { text-indent: 0; }
 .note .cm-editor .cm-line.action-line { position: relative; padding-right: 55px; }
 .cm-line.checked-line { text-decoration: line-through; color: color-mix(in srgb,var(--note-ink) 65%,var(--note-paper)); }
 .cm-selectionBackground, .cm-editor.cm-focused .cm-selectionBackground { background: color-mix(in srgb, var(--note-ink) 16%, var(--note-paper)) !important; }
@@ -49,10 +57,11 @@ button:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
 .md-h2 { font-size: 1.35em; }
 .md-h3 { font-size: 1.15em; }
 .md-h4, .md-h5, .md-h6 { font-size: 1em; }
-.note .cm-editor .cm-line.md-quote { border-left: 2px solid var(--note-ink); padding-left: 10px; opacity: .8; }
+.note .cm-editor .cm-line.md-quote { border-left: 2px solid var(--note-ink); padding-left: calc(10px + var(--hanging, 0px)); opacity: .8; }
 .note .cm-editor .cm-line.md-code-block { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: .9em; background: var(--note-line); padding-left: 8px; padding-right: 8px; }
 .md-list-mark { opacity: .65; font-weight: 600; }
-.task-checkbox { display: inline-flex; align-items: center; vertical-align: -2px; width: 22px; height: 18px; text-decoration: none; }
+.md-bullet { display: inline-block; width: .8em; text-align: center; font-size: 1.125em; line-height: 1; }
+.task-checkbox { display: inline-flex; align-items: center; vertical-align: -2px; width: var(--checkbox-width); height: 18px; text-decoration: none; }
 .task-checkbox input { appearance: none; width: 14px; height: 14px; padding: 0; margin: 0 8px 0 0; border: 1.3px solid color-mix(in srgb,var(--note-ink) 70%,var(--note-paper)); background: transparent; border-radius: 4px; cursor: pointer; }
 .task-checkbox input:checked { background: var(--note-ink); border-color: var(--note-ink); }
 .task-checkbox input:checked:after { content: ''; display: block; width: 4px; height: 7px; border: solid var(--note-paper); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); margin: 1px 0 0 4px; }

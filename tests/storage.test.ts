@@ -18,7 +18,7 @@ describe('persistent note storage', () => {
     expect(todo.text).toMatch(/^2026\.12\.14\.Mon\n/);
     expect(todo.text.split('\n').map(parseChecklist).filter(task => !!task).map(task => task.checked))
       .toEqual([true, false, false]);
-    expect(todo.text).toContain('· 상단 체크리스트 아이콘 누르기\n· 줄 앞에 `[]` 입력하기');
+    expect(todo.text).toContain('- 상단 체크리스트 아이콘 누르기\n- 줄 앞에 `[]` 입력하기');
     await first.save([{ id: 'inbox', text: '' }, { id: 'notes', text: '내 메모' }]);
 
     const reopened = new IndexedDbStorage(name);
@@ -36,8 +36,8 @@ describe('persistent note storage', () => {
 
   it('includes the desktop pin tip and the platform shortcut in NOTES', () => {
     const mac = firstRunNote('notes', { desktop: true, mac: true });
-    expect(mac).toContain('⌘ + B');
-    expect(mac).toContain('핀을 누르면 항상 위에 고정돼요.');
+    expect(mac).toContain('- ⌘ + B');
+    expect(mac).toContain('- 핀을 누르면 항상 위에 고정돼요.');
     expect(firstRunNote('notes', { desktop: true, mac: false })).toContain('Ctrl + I');
   });
 

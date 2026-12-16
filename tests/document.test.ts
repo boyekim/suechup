@@ -3,7 +3,7 @@ import { Text } from '@codemirror/state';
 import { appendLine, checklistEnter, lineDeletion, makeTaskLine, parseChecklist, textDifference, todayText } from '../src/editor/document';
 
 describe('the note document', () => {
-  it.each(['[]', '[ ]', '[x]', '[X]', '- []', '- [ ]', '* [x]', '+ [ ]'])('renders shorthand checkbox %s and copies only its content', marker => {
+  it.each(['[]', '[ ]', '[x]', '[X]', '- []', '- [ ]', '* [x]', '+ [ ]', '· [ ]', '• [x]'])('renders shorthand checkbox %s and copies only its content', marker => {
     const task = parseChecklist(`${marker} **할 일**`)!;
     expect(task.content).toBe('**할 일**');
     expect(makeTaskLine(`${marker} **할 일**`)).toBe('- [ ] **할 일**');
