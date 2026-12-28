@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
-import { chromium } from 'playwright-core';
+import { chromium, webkit } from 'playwright-core';
 import { preview } from 'vite';
 import config from '../src-tauri/tauri.conf.json' with { type: 'json' };
 
@@ -8,7 +8,9 @@ const todo = config.app.windows.find(window => window.label === 'todo');
 let server, browser;
 before(async () => {
   server = await preview({ preview: { host: '127.0.0.1', port: 0 } });
-  browser = await chromium.launch({ channel: process.platform === 'win32' ? 'msedge' : 'chrome' });
+  browser = process.env.SUECHUP_TEST_BROWSER === 'webkit'
+    ? await webkit.launch()
+    : await chromium.launch({ channel: process.platform === 'win32' ? 'msedge' : 'chrome' });
 });
 after(async () => {
   await browser?.close();
@@ -16,16 +18,24 @@ after(async () => {
 });
 
 // Exercise the built desktop UI without reading or writing a user's notes.
-function mockTodoWindow(text = '- [ ] 산책하기\n- [ ] 책 읽기') {
+function mockNoteWindow(text = '- [ ] 산책하기\n- [ ] 책 읽기') {
+  const label = new URLSearchParams(location.search).get('pane') ?? 'todo';
   window.isTauri = true;
+  window.colorWrites = [];
   window.__TAURI_INTERNALS__ = {
-    metadata: { currentWindow: { label: 'todo' } },
+    metadata: { currentWindow: { label } },
     transformCallback: () => 1,
     invoke: async (command, args) => {
-      if (command === 'load_note') return { id: 'todo', text, revision: 1 };
+      if (command === 'load_note') return { id: label, text, revision: 1 };
       if (command === 'save_note') {
         window.savedText = args.text;
-        return { id: 'todo', text: args.text, revision: args.expectedRevision + 1 };
+        return { id: label, text: args.text, revision: args.expectedRevision + 1 };
+      }
+      if (command === 'window_color') return localStorage.getItem(label);
+      if (command === 'set_window_color') {
+        if (window.failColor) throw new Error('disk full');
+        window.colorWrites.push(args.color);
+        localStorage.setItem(label, args.color);
       }
       if (command === 'window_pinned') return false;
       if (command === 'toggle_window_pin') throw new Error('창을 고정하지 못했어요. '.repeat(30));
@@ -33,10 +43,99 @@ function mockTodoWindow(text = '- [ ] 산책하기\n- [ ] 책 읽기') {
   };
 }
 
+test('presets preview without saving and colors persist and reset independently', async t => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  await page.goto(server.resolvedUrls.local[0]);
+  const colors = () => page.locator('.note').evaluateAll(panes => panes.map(p => p.style.getPropertyValue('--note-paper')));
+  const original = ['#E3F2C1', '#FFF4D2', '#F8E8EE'];
+  const notes = page.locator('.note-notes');
+  const trigger = notes.locator('.palette-button');
+  await trigger.click();
+  assert.equal(await notes.locator('.color-swatches button').count(), 8);
+  const sky = notes.getByRole('button', { name: '하늘' });
+  await sky.hover();
+  assert.deepEqual(await colors(), [original[0], '#D7EBFC', original[2]]);
+  await page.keyboard.press('Escape');
+  assert.deepEqual(await colors(), original);
+  await trigger.click();
+  await sky.click();
+  await page.locator('.note-inbox .palette-button').click();
+  await page.locator('.note-inbox .color-direct').click();
+  await page.locator('.hex-field input').fill('6afff6');
+  await page.getByRole('button', { name: '색상 선택 완료' }).click();
+  await page.reload();
+  await page.waitForFunction(() => document.querySelectorAll('.note[data-color-loading=false]').length === 3);
+  assert.deepEqual(await colors(), ['#6AFFF6', '#D7EBFC', original[2]]);
+  await trigger.click();
+  await page.getByRole('button', { name: '기본색으로' }).click();
+  assert.deepEqual(await colors(), ['#6AFFF6', original[1], original[2]]);
+});
+
+for (const { label, minWidth, minHeight } of config.app.windows) {
+  test(`${label} fits the palette, wheel and RGB controls at minimum size`, async t => {
+    const page = await browser.newPage({ viewport: { width: minWidth, height: minHeight } });
+    t.after(() => page.close());
+    await page.addInitScript(mockNoteWindow);
+    await page.goto(server.resolvedUrls.local[0] + '?pane=' + label);
+    const paper = () => page.locator('.note').evaluate(p => p.style.getPropertyValue('--note-paper'));
+    const trigger = page.locator('.palette-button');
+    async function fits() {
+      const { x, y, width, height } = await page.getByRole('dialog').boundingBox();
+      assert.ok(x >= 0 && x + width <= minWidth && y >= 34 && y + height <= minHeight);
+    }
+    await trigger.click();
+    await fits();
+    await page.locator('.color-direct').click();
+    await fits();
+    const wheel = await page.locator('.color-wheel').boundingBox();
+    const center = wheel.x + wheel.width / 2;
+    await page.mouse.move(center, wheel.y + 3);
+    await page.mouse.down();
+    const start = await paper();
+    await page.mouse.move(center, wheel.y + wheel.height - 2, { steps: 4 });
+    const preview = await paper();
+    assert.notEqual(preview, start);
+    assert.deepEqual(await page.evaluate(() => window.colorWrites), []);
+    await page.mouse.up();
+    await page.waitForFunction(() => window.colorWrites.length > 0);
+    assert.equal(await page.evaluate(() => window.colorWrites.length), 1);
+    assert.equal(await page.evaluate(() => window.colorWrites[0]), preview);
+
+    const range = await page.getByRole('slider', { name: '밝기' }).boundingBox();
+    await page.mouse.move(range.x + range.width - 6, range.y + range.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(range.x + range.width * .2, range.y + range.height / 2, { steps: 4 });
+    await page.mouse.up();
+    await page.waitForFunction(() => window.colorWrites.length >= 2);
+    assert.equal(await page.evaluate(() => window.colorWrites.length), 2);
+    assert.notEqual(await paper(), preview);
+    assert.equal(await page.locator('.note').evaluate(el => getComputedStyle(el).color), 'rgb(255, 255, 255)');
+
+    const hex = page.locator('.hex-field input');
+    await hex.fill('#000000');
+    await page.locator('.color-channels input').first().fill('106');
+    assert.equal(await hex.inputValue(), '#6A0000');
+    await hex.fill('invalid');
+    await hex.press('Enter');
+    assert.equal(await hex.inputValue(), '#6A0000');
+    await page.keyboard.press('Escape');
+    await page.reload();
+    await trigger.waitFor();
+    assert.equal(await paper(), '#6A0000');
+    assert.equal(await page.evaluate(() => window.savedText), undefined);
+    await page.evaluate(() => { window.failColor = true; });
+    await trigger.click();
+    await page.getByRole('button', { name: '민트' }).click();
+    await page.getByText(/색상을 저장하지 못해/).waitFor();
+    assert.equal(await paper(), '#6A0000');
+  });
+}
+
 test('Enter, Tab and Shift+Tab edit bullets and save Markdown without moving focus', async t => {
   const page = await browser.newPage({ viewport: { width: todo.width, height: todo.height } });
   t.after(() => page.close());
-  await page.addInitScript(mockTodoWindow, '');
+  await page.addInitScript(mockNoteWindow, '');
   await page.goto(server.resolvedUrls.local[0]);
   const editor = page.locator('.cm-content');
   const lines = editor.locator('.cm-line');
@@ -74,7 +173,7 @@ test('Enter, Tab and Shift+Tab edit bullets and save Markdown without moving foc
 test('starting a dash list keeps the bold line above it at body size', async t => {
   const page = await browser.newPage();
   t.after(() => page.close());
-  await page.addInitScript(mockTodoWindow, '');
+  await page.addInitScript(mockNoteWindow, '');
   await page.goto(server.resolvedUrls.local[0]);
   const editor = page.locator('.cm-content');
   await editor.focus();
@@ -105,7 +204,7 @@ test('starting a dash list keeps the bold line above it at body size', async t =
 test('existing middle dots and Markdown bullets look and edit alike', async t => {
   const page = await browser.newPage();
   t.after(() => page.close());
-  await page.addInitScript(mockTodoWindow, '기획 · 개발\n```\n· 코드\n```\n- 일정\n· 안내');
+  await page.addInitScript(mockNoteWindow, '기획 · 개발\n```\n· 코드\n```\n- 일정\n· 안내');
   await page.goto(server.resolvedUrls.local[0]);
   const editor = page.locator('.cm-content');
   await editor.waitFor();
@@ -128,7 +227,7 @@ test('existing middle dots and Markdown bullets look and edit alike', async t =>
 test('a native paragraph break continues a list once after composition and preserves task indentation', async t => {
   const page = await browser.newPage();
   t.after(() => page.close());
-  await page.addInitScript(mockTodoWindow, '');
+  await page.addInitScript(mockNoteWindow, '');
   await page.goto(server.resolvedUrls.local[0]);
   const editor = page.locator('.cm-content');
   await editor.focus();
@@ -148,10 +247,27 @@ test('a native paragraph break continues a list once after composition and prese
   assert.equal(await page.evaluate(() => window.savedText), '- 메모\n  - [ ] 할 일\n  - [ ] ');
 });
 
+test('checking nested tasks strikes only the text, leaving indentation and empty tasks clear', async t => {
+  const page = await browser.newPage({ viewport: { width: todo.width, height: todo.height } });
+  t.after(() => page.close());
+  const text = '- [x] 상위 항목\n  - [ ] 피드백 요청하기\n    - [x]   배포하기  \n  - [x] ';
+  await page.addInitScript(mockNoteWindow, text);
+  await page.goto(server.resolvedUrls.local[0]);
+  const editor = page.locator('.cm-content');
+  const checkbox = editor.getByRole('checkbox', { name: '피드백 요청하기 완료' });
+  const struckText = () => editor.locator('.cm-line, .cm-line *').evaluateAll(elements =>
+    elements.filter(el => getComputedStyle(el).textDecorationLine.includes('line-through')).map(el => el.textContent),
+  );
+  await checkbox.click();
+  assert.deepEqual(await struckText(), ['상위 항목', '피드백 요청하기', '배포하기']);
+  await checkbox.click();
+  assert.deepEqual(await struckText(), ['상위 항목', '배포하기']);
+});
+
 test('wrapped items align under the text and Backspace keeps the indentation', async t => {
   const page = await browser.newPage({ viewport: { width: todo.minWidth, height: todo.height } });
   t.after(() => page.close());
-  await page.addInitScript(mockTodoWindow, '');
+  await page.addInitScript(mockNoteWindow, '');
   await page.goto(server.resolvedUrls.local[0]);
   const editor = page.locator('.cm-content');
   await editor.focus();
@@ -183,7 +299,7 @@ for (const [width, height, deviceScaleFactor] of [
   test(`TODO notices leave the date button usable at ${width}×${height} (${deviceScaleFactor}x)`, async t => {
     const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor });
     t.after(() => page.close());
-    await page.addInitScript(mockTodoWindow);
+    await page.addInitScript(mockNoteWindow);
     await page.goto(server.resolvedUrls.local[0]);
     const footer = page.locator('.note-footer');
     const notice = page.getByRole('status');

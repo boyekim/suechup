@@ -13,6 +13,17 @@ export class SqliteStorage implements NoteStorage {
     this.tail = next.then(() => undefined, () => undefined);
     return next;
   }
+  loadColor(id: PaneId): Promise<string | null> {
+    if (id !== this.pane) return Promise.reject(new Error('다른 창의 색상을 불러올 수 없어요.'));
+    return this.enqueue(() => invoke<string | null>('window_color'));
+  }
+  saveColor(id: PaneId, color: string): Promise<void> {
+    if (id !== this.pane) return Promise.reject(new Error('다른 창의 색상을 변경할 수 없어요.'));
+    return this.enqueue(() => invoke<void>('set_window_color', { color }));
+  }
+  async flush(): Promise<void> {
+    await this.tail;
+  }
   load(id: PaneId, initialText: string): Promise<NativeDocument> {
     if (id !== this.pane) return Promise.reject(new Error('다른 창의 문서를 직접 불러올 수 없어요.'));
     return this.enqueue(async () => {

@@ -115,6 +115,11 @@ jobs:
           test "$(readlink "$volume/Applications")" = /Applications
           codesign --verify --deep --strict "$volume/Suechup.app"
           lipo "$volume/Suechup.app/Contents/MacOS/suechup" -verify_arch arm64 x86_64
+          contents="$volume/Suechup.app/Contents"
+          tile=$(plutil -extract NSDockTilePlugIn raw "$contents/Info.plist")
+          plugin="$contents/PlugIns/$tile/Contents"
+          lipo "$plugin/MacOS/SuechupDockTile" -verify_arch arm64 x86_64
+          cmp "$plugin/Resources/icon.png" src-tauri/icons/icon.png
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: signed-${{ matrix.target }}

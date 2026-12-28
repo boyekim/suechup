@@ -14,16 +14,17 @@ button:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
 .workspace { max-width: 900px; margin: 0 auto; padding: 26px 24px 20px; }
 .workspace-brand { display: flex; align-items: center; gap: 8px; color: #88857a; font-size: 11px; letter-spacing: 2px; margin-bottom: 22px; }
 .notes-layout { display: grid; grid-template-columns: minmax(0,.98fr) minmax(0,1.02fr); grid-template-rows: 224px 400px; gap: 18px; }
-.note { --note-paper: #e3f2c1; --note-ink: #435237; --note-line: #43523724; background: var(--note-paper); color: var(--note-ink); display: flex; flex-direction: column; min-width: 0; min-height: 0; border-radius: 3px; box-shadow: 0 4px 15px -10px #4d413b40; overflow: hidden; }
+.note { position: relative; container-type: size; --note-line: color-mix(in srgb, var(--note-ink) 13%, transparent); background: var(--note-paper); color: var(--note-ink); display: flex; flex-direction: column; min-width: 0; min-height: 0; border-radius: 3px; box-shadow: 0 4px 15px -10px #4d413b40; overflow: hidden; }
 .note-inbox { grid-area: 1/1; }
-.note-notes { grid-area: 2/1; --note-paper: #fff4d2; --note-ink: #66552f; --note-line: #66552f20; }
-.note-todo { grid-area: 1/2/3/3; --note-paper: #f8e8ee; --note-ink: #62464c; --note-line: #62464c20; }
+.note-notes { grid-area: 2/1; }
+.note-todo { grid-area: 1/2/3/3; }
+.desktop-runtime .note[data-color-loading=true] { visibility: hidden; }
 .note-header { height: 34px; flex-shrink: 0; padding: 0 14px 0 16px; display: flex; align-items: center; justify-content: space-between; gap: 8px; border-bottom: 1px solid color-mix(in srgb, var(--note-ink) 9%, transparent); background: color-mix(in srgb, var(--note-ink) 1%, var(--note-paper)); }
 .note-header h2 { font-size: 11px; font-weight: 500; letter-spacing: .9px; margin: 0; }
 .note-header-actions { display: flex; align-items: center; gap: 10px; }
 .save-status { font-size: 10px; opacity: .65; white-space: nowrap; }
 .status-saving { opacity: .8; }
-.status-error { color: #9e3434; opacity: 1; }
+.status-error { color: #9e3434; background: #fff3ef; border-radius: 3px; padding: 1px 3px; opacity: 1; }
 .icon-button { display: inline-flex; align-items: center; justify-content: center; background: transparent; border: none; border-radius: 4px; width: 26px; height: 26px; padding: 3px; }
 .icon-button:hover { background: var(--note-line); }
 .editor-mount { flex: 1; min-height: 0; position: relative; }
@@ -43,7 +44,7 @@ button:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
 }
 .hanging-line .task-actions, .hanging-line .task-checkbox, .md-bullet { text-indent: 0; }
 .note .cm-editor .cm-line.action-line { position: relative; padding-right: 55px; }
-.cm-line.checked-line { text-decoration: line-through; color: color-mix(in srgb,var(--note-ink) 65%,var(--note-paper)); }
+.checked-text { text-decoration: line-through; color: color-mix(in srgb,var(--note-ink) 65%,var(--note-paper)); }
 .cm-selectionBackground, .cm-editor.cm-focused .cm-selectionBackground { background: color-mix(in srgb, var(--note-ink) 16%, var(--note-paper)) !important; }
 .cm-cursor { border-left-color: var(--note-ink) !important; }
 .md-bold { font-weight: 700; }
@@ -74,6 +75,8 @@ button:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
 .note-footer { flex-shrink: 0; border-top: 1px solid var(--note-line); padding: 13px 20px 15px; }
 .date-button { display: inline-flex; align-items: center; gap: 6px; background: color-mix(in srgb,var(--note-paper) 75%,#fff); border: 1px solid color-mix(in srgb,var(--note-ink) 25%,var(--note-paper)); padding: 7px 10px; border-radius: 5px; font-size: 12px; }
 .date-button:hover { background: var(--note-paper); }
+.note[data-dark=true] .date-button { background: color-mix(in srgb, var(--note-paper) 85%, #000); }
+.note[data-dark=true] .date-button:hover { background: var(--note-paper); }
 .toast { min-height: 25px; margin-top: 15px; font-size: 12px; display: flex; align-items: center; flex-wrap: wrap; gap: 10px; color: #7c766c; }
 .toast button { display: inline-flex; align-items: center; gap: 4px; border: 0; padding: 3px; background: transparent; text-decoration: underline; text-underline-offset: 3px; }
 .load-error { padding: 15px 20px; font-size: 12px; }

@@ -125,8 +125,14 @@ export class DesktopSession {
     }
   }
 
+  private async saveWindow(): Promise<void> {
+    await this.editor.flush();
+    // A color change can still be queued even when the text hasn't changed.
+    await this.storage.flush();
+    await invoke('remember_window');
+  }
   async hide(): Promise<void> {
-    try { await this.editor.flush();await invoke('remember_window');await this.window.hide(); }
+    try { await this.saveWindow();await this.window.hide(); }
     catch { this.onError('저장에 실패해서 창을 숨기지 않았어요. 다시 저장해주세요.'); }
   }
   private async prepareExit(id: number): Promise<void> {
@@ -137,8 +143,7 @@ export class DesktopSession {
     if (!this.disposed && !this.locked && !this.editor.view.composing) {
       this.lock(key, false);
       try {
-        await this.editor.flush();
-        await invoke('remember_window');
+        await this.saveWindow();
         saved = !this.disposed && this.activeLock()?.id === key;
       } catch {
         this.onError('메모와 창 설정을 저장하지 못해 작업을 멈췄어요.');
@@ -148,7 +153,7 @@ export class DesktopSession {
     catch { this.onError('저장 결과를 앱에 전달하지 못했어요.'); }
   }
   private async quit(): Promise<void> {
-    try { await this.editor.flush();await invoke('remember_window');await invoke('acknowledge_quit'); }
+    try { await this.saveWindow();await invoke('acknowledge_quit'); }
     catch { await this.window.show();this.onError('저장하지 못한 내용이 있어 종료를 멈췄어요. 다시 저장해주세요.'); }
   }
   dispose(): void {

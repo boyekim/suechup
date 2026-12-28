@@ -109,8 +109,17 @@ impl Database {
         connection.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;
             CREATE TABLE IF NOT EXISTS notes (id TEXT PRIMARY KEY, text TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS window_geometry (id TEXT PRIMARY KEY, x INTEGER NOT NULL, y INTEGER NOT NULL, width INTEGER NOT NULL, height INTEGER NOT NULL);
-            CREATE TABLE IF NOT EXISTS preferences (id TEXT PRIMARY KEY, pinned INTEGER NOT NULL DEFAULT 0);
+            CREATE TABLE IF NOT EXISTS preferences (id TEXT PRIMARY KEY, pinned INTEGER NOT NULL DEFAULT 0, color TEXT);
             PRAGMA user_version=1;").map_err(|error| error.to_string())?;
+        // Adding an optional preference keeps the store readable by earlier releases.
+        if !connection
+            .column_exists(None, "preferences", "color")
+            .map_err(|error| error.to_string())?
+        {
+            connection
+                .execute("ALTER TABLE preferences ADD COLUMN color TEXT", [])
+                .map_err(|error| error.to_string())?;
+        }
         Ok(Self {
             connection,
             first_run: version == 0,
@@ -240,6 +249,35 @@ impl Database {
         self.connection.execute("INSERT INTO preferences(id,pinned) VALUES (?1,?2) ON CONFLICT(id) DO UPDATE SET pinned=excluded.pinned",params![id,pinned]).map_err(|error|error.to_string())?;
         Ok(())
     }
+
+    pub fn color(&self, id: &str) -> Result<Option<String>, String> {
+        valid_pane(id)?;
+        self.connection
+            .query_row("SELECT color FROM preferences WHERE id=?1", [id], |row| {
+                row.get(0)
+            })
+            .optional()
+            .map(|value| value.flatten())
+            .map_err(|error| error.to_string())
+    }
+
+    pub fn set_color(&self, id: &str, color: &str) -> Result<(), String> {
+        valid_pane(id)?;
+        if color.len() != 7
+            || !color.starts_with('#')
+            || !color[1..].bytes().all(|b| b.is_ascii_hexdigit())
+        {
+            return Err("올바른 메모 색상을 선택해 주세요.".into());
+        }
+        self.connection
+            .execute(
+                "INSERT INTO preferences(id,color) VALUES (?1,?2)
+                 ON CONFLICT(id) DO UPDATE SET color=excluded.color",
+                params![id, color],
+            )
+            .map_err(|error| error.to_string())?;
+        Ok(())
+    }
 }
 
 pub fn utf16_to_byte(text: &str, position: usize) -> Result<usize, String> {
@@ -265,6 +303,40 @@ mod tests {
     use super::*;
     fn database() -> Database {
         Database::initialize(Connection::open_in_memory().unwrap()).unwrap()
+    }
+
+    #[test]
+    fn colors_upgrade_existing_preferences_and_leave_pins_and_notes_independent() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("notes.db");
+        let old = Connection::open(&path).unwrap();
+        old.execute_batch(
+            "CREATE TABLE preferences (id TEXT PRIMARY KEY, pinned INTEGER NOT NULL DEFAULT 0);
+             INSERT INTO preferences VALUES ('notes', 1);
+             PRAGMA user_version=1;",
+        )
+        .unwrap();
+        drop(old);
+        let mut db = Database::open(&path).unwrap();
+        assert_eq!(db.color("notes").unwrap(), None);
+        let note = db.load("notes", "첫 실행 안내").unwrap();
+        assert_eq!(note.text, "");
+        let saved = db.save("notes", "기존 메모", note.revision).unwrap();
+        db.set_color("notes", "#6AFFF6").unwrap();
+        assert!(db.pinned("notes").unwrap());
+        db.set_color("inbox", "#000000").unwrap();
+        db.set_pinned("inbox", true).unwrap();
+        assert!(db.set_color("other", "#123456").is_err());
+        for bad in ["#fff", "#12fg34", "abcdef0", "#12345600", "📝123"] {
+            assert!(db.set_color("notes", bad).is_err());
+        }
+        drop(db);
+        let db = Database::open(&path).unwrap();
+        assert_eq!(db.color("notes").unwrap().as_deref(), Some("#6AFFF6"));
+        assert_eq!(db.color("inbox").unwrap().as_deref(), Some("#000000"));
+        assert_eq!(db.color("todo").unwrap(), None);
+        assert!(db.pinned("inbox").unwrap());
+        assert_eq!(db.load("notes", "").unwrap(), saved);
     }
     #[test]
     fn first_run_guides_do_not_return_after_clearing_all_panes() {

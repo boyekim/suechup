@@ -113,6 +113,7 @@ class LineActions extends WidgetType {
 }
 
 function noteLineRendering(pane: PaneId, onAction: Options['onAction']): Extension {
+  const checkedText = Decoration.mark({ class: 'checked-text' });
   return ViewPlugin.fromClass(class {
     decorations: DecorationSet;
     atomic = Decoration.none;
@@ -146,7 +147,13 @@ function noteLineRendering(pane: PaneId, onAction: Options['onAction']): Extensi
               const checkbox = Decoration.replace({ widget: new Checkbox(task.checked, task.content) }).range(marker.from, marker.to);
               decorations.push(checkbox);
               checkboxes.push(checkbox);
-              if (task.checked) decorations.push(Decoration.line({ class: 'checked-line' }).range(line.from));
+              if (task.checked) {
+                const start = task.content.search(/\S/);
+                if (start !== -1) {
+                  const end = task.content.trimEnd().length;
+                  decorations.push(checkedText.range(marker.to + start, marker.to + end));
+                }
+              }
             }
             if (!code && pane !== 'notes' && (task || (pane === 'inbox' && line.text.trim()))) {
               decorations.push(Decoration.line({ class: 'action-line' }).range(line.from));

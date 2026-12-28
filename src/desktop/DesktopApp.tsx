@@ -18,15 +18,16 @@ export function DesktopApp() {
   const [busy, setBusy] = useState(false);
   const [pinned, setPinned] = useState(false);
   const { notice, setNotice, noticeRef, clearUndo } = useNotice();
+  const onError = useCallback((text: string) => setNotice({ text, error: true }), [setNotice]);
 
   useEffect(() => { void invoke<boolean>('window_pinned').then(setPinned).catch(() => {}); }, []);
   const onReady = useCallback((_: PaneId, handle: NoteEditor | null) => {
     session.current?.dispose();session.current = null;editor.current = handle;
     if (!handle) return;
-    const current = new DesktopSession(pane,handle,storage,setBusy,text => setNotice({ text, error: true }));
+    const current = new DesktopSession(pane,handle,storage,setBusy,onError);
     session.current = current;
-    void current.start().catch(error => setNotice({ text: String(error), error: true }));
-  }, [pane, storage, setNotice]);
+    void current.start().catch(error => onError(String(error)));
+  }, [pane, storage, onError]);
   const onAction = useCallback((action: LineAction) => {
     const current = editor.current;
     if (!current || busy) return;
@@ -39,7 +40,7 @@ export function DesktopApp() {
   }, [pane,busy,setNotice]);
 
   return <main className="desktop-workspace">
-    <NotePane pane={pane} storage={storage} onReady={onReady} onChange={clearUndo} onAction={onAction}
+    <NotePane pane={pane} storage={storage} onReady={onReady} onChange={clearUndo} onAction={onAction} onError={onError}
       desktop={{
         busy, pinned,
         onHide: () => { void session.current?.hide(); },

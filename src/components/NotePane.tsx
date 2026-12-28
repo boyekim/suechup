@@ -1,7 +1,9 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { CalendarDays, ListTodo, Pin, PinOff, RotateCw, X } from 'lucide-react';
 import { createNoteEditor, type NoteEditor } from '../editor/create-editor';
 import { firstRunNote } from '../first-run';
+import { defaultPaper, noteInk } from '../note-colors';
+import { NoteColorPicker } from './NoteColorPicker';
 import type { LineAction, NoteStorage, PaneId, SaveStatus } from '../types';
 
 interface Props {
@@ -10,6 +12,7 @@ interface Props {
   onReady(pane: PaneId, editor: NoteEditor | null): void;
   onChange(): void;
   onAction(action: LineAction): void;
+  onError(message: string): void;
   desktop?: { busy: boolean; pinned: boolean; onHide(): void; onPin(): void };
   notice?: ReactNode;
 }
@@ -25,6 +28,7 @@ export function NotePane(props: Props) {
   callbacks.current = props;
   const [status, setStatus] = useState<SaveStatus>('loading');
   const [loadError, setLoadError] = useState(false);
+  const [paper, setPaper] = useState<string>();
   const desktop = !!props.desktop;
 
   useEffect(() => {
@@ -48,12 +52,17 @@ export function NotePane(props: Props) {
     };
   }, [props.pane, props.storage, desktop]);
 
-  return <section className={`note note-${props.pane}`} aria-label={`${props.pane.toUpperCase()} 포스트잇`}>
+  const background = paper ?? defaultPaper[props.pane];
+  const ink = noteInk(background);
+  return <section className={`note note-${props.pane}`} aria-label={`${props.pane.toUpperCase()} 포스트잇`}
+    style={{ '--note-paper': background, '--note-ink': ink } as CSSProperties}
+    data-dark={ink === '#FFFFFF'} data-color-loading={!paper}>
     <header className={`note-header ${props.desktop ? 'draggable-header' : ''}`} data-tauri-drag-region={props.desktop ? true : undefined}>
       <h2 data-tauri-drag-region={props.desktop ? true : undefined}>{props.pane.toUpperCase()}</h2>
       <div className="note-header-actions">
         <span className={`save-status status-${status}`} aria-live="polite">{props.desktop?.busy ? '처리 중' : labels[status]}</span>
         {status === 'error' && !loadError && <button className="icon-button" aria-label="다시 저장" onClick={() => { void editor.current?.flush().catch(() => {}); }}><RotateCw size={14} /></button>}
+        <NoteColorPicker pane={props.pane} storage={props.storage} busy={props.desktop?.busy} onPaper={setPaper} onError={props.onError} />
         <button className="icon-button checklist-button" aria-label={`${props.pane.toUpperCase()} 체크리스트 전환`} title="체크리스트 · Ctrl/⌘ + Shift + 9" disabled={!editor.current || props.desktop?.busy} onClick={() => editor.current?.toggleChecklist()}><ListTodo size={17} strokeWidth={1.6} /></button>
         {props.desktop && <>
           <button className="icon-button pin-button" aria-label={pinLabel} aria-pressed={props.desktop.pinned} title={pinLabel} onClick={props.desktop.onPin}>{props.desktop.pinned ? <Pin size={14}/> : <PinOff size={14}/>}</button>

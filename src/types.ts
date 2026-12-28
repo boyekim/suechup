@@ -8,10 +8,11 @@ export interface NoteDocument {
   updatedAt: string;
 }
 
-/** The desktop adapter can implement this interface with SQLite. */
 export interface NoteStorage {
   load(id: PaneId, initialText: string): Promise<NoteDocument>;
   save(documents: ReadonlyArray<{ id: PaneId; text: string }>): Promise<void>;
+  loadColor(id: PaneId): Promise<string | null>;
+  saveColor(id: PaneId, color: string): Promise<void>;
 }
 
 export interface LineAction {

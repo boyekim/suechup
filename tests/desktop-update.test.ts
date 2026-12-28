@@ -25,10 +25,11 @@ async function openSession() {
     flush: vi.fn().mockResolvedValue(undefined),
   };
   const onError = vi.fn();
-  const session = new DesktopSession('notes', editor as unknown as NoteEditor, {} as SqliteStorage, vi.fn(), onError);
+  const storage = { flush: vi.fn().mockResolvedValue(undefined) };
+  const session = new DesktopSession('notes', editor as unknown as NoteEditor, storage as unknown as SqliteStorage, vi.fn(), onError);
   await session.start();
   invoke.mockClear();
-  return { editor, onError, session };
+  return { editor, storage, onError, session };
 }
 
 const prepare = (payload: number) => events.get('suechup:prepare-exit')!({ payload });
@@ -39,7 +40,7 @@ describe('saving notes before an update or uninstall', () => {
 
   it('waits for the save and keeps the editor locked until cancellation or restart', async () => {
     vi.useFakeTimers();
-    const { session, editor } = await openSession();
+    const { session, editor, storage } = await openSession();
     let finish!: () => void;
     editor.flush.mockReturnValueOnce(new Promise<void>(resolve => { finish = resolve; }));
     prepare(5);
@@ -47,6 +48,7 @@ describe('saving notes before an update or uninstall', () => {
     expect(invoke).not.toHaveBeenCalled();
     finish();
     await vi.advanceTimersByTimeAsync(16_000);
+    expect(storage.flush).toHaveBeenCalledOnce();
     expect(invoke.mock.calls).toEqual([['remember_window'], ['acknowledge_exit', { id: 5, saved: true }]]);
     cancel(4);
     expect(editor.setReadOnly).toHaveBeenCalledTimes(1);

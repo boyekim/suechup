@@ -12,6 +12,7 @@ const storage = new IndexedDbStorage();
 export function App() {
   const editors = useRef(new Map<PaneId, NoteEditor>());
   const { notice: toast, setNotice: setToast, noticeRef, clearUndo } = useNotice();
+  const onError = useCallback((text: string) => setToast({ text, error: true }), [setToast]);
 
   const onReady = useCallback((pane: PaneId, editor: NoteEditor | null) => {
     if (editor) editors.current.set(pane, editor); else editors.current.delete(pane);
@@ -52,9 +53,9 @@ export function App() {
   return <main className="workspace">
     <div className="workspace-brand"><img src="/suechup.png" width={22} height={22} alt="" /><span>SUECHUP</span></div>
     <div className="notes-layout">
-      <NotePane pane="inbox" storage={storage} onReady={onReady} onChange={clearUndo} onAction={onAction} />
-      <NotePane pane="notes" storage={storage} onReady={onReady} onChange={clearUndo} onAction={onAction} />
-      <NotePane pane="todo" storage={storage} onReady={onReady} onChange={clearUndo} onAction={onAction} />
+      <NotePane pane="inbox" storage={storage} onReady={onReady} onChange={clearUndo} onAction={onAction} onError={onError} />
+      <NotePane pane="notes" storage={storage} onReady={onReady} onChange={clearUndo} onAction={onAction} onError={onError} />
+      <NotePane pane="todo" storage={storage} onReady={onReady} onChange={clearUndo} onAction={onAction} onError={onError} />
     </div>
     <div ref={noticeRef} className="toast" role="status" aria-live="polite">{toast?.text}{toast?.undo && <button onClick={toast.undo}><Undo2 size={13} />삭제 취소</button>}</div>
   </main>;
