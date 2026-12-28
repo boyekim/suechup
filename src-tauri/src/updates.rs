@@ -2,15 +2,15 @@ use super::exit_save;
 use semver::Version;
 use std::{fs, path::Path, time::Duration};
 use tauri::{menu::MenuItem, AppHandle, Manager, Wry};
-use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
+use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_updater::{Update, UpdaterExt};
-use tokio::{
-    sync::{oneshot, Mutex},
-    time::sleep,
-};
+use tokio::{sync::Mutex, time::sleep};
 
 const DAY: Duration = Duration::from_secs(24 * 60 * 60);
 const CHECK: &str = "업데이트 확인…";
+const TITLE: &str = "쑤첩 새 버전이 나왔어요";
+const UPDATE_NOW: &str = "지금 업데이트";
+const LATER: &str = "하루 뒤에";
 
 struct CheckMenu(Mutex<MenuItem<Wry>>);
 
@@ -98,7 +98,6 @@ async fn run(app: &AppHandle, manual: bool, menu: &MenuItem<Wry>) -> Result<(), 
         return Err("공식 업데이트 파일을 찾지 못했어요.");
     }
 
-    let (answer, response) = oneshot::channel();
     let _ = menu.set_text("업데이트 대기 중…");
     let mut message = format!(
         "쑤첩 v{} → v{}\n\n업데이트하면 메모를 저장하고 앱을 다시 시작해요.",
@@ -108,17 +107,7 @@ async fn run(app: &AppHandle, manual: bool, menu: &MenuItem<Wry>) -> Result<(), 
         message.push_str("\n\n");
         message.extend(notes.chars().take(500));
     }
-    app.dialog()
-        .message(message)
-        .title("쑤첩 새 버전이 나왔어요")
-        .buttons(MessageDialogButtons::OkCancelCustom(
-            "지금 업데이트".into(),
-            "하루 뒤에".into(),
-        ))
-        .show(move |ok| {
-            let _ = answer.send(ok);
-        });
-    if !response.await.unwrap_or(false) {
+    if !confirm_update(app, message).await? {
         let _ = fs::write(path, &update.version);
         return Ok(());
     }
@@ -131,6 +120,65 @@ async fn run(app: &AppHandle, manual: bool, menu: &MenuItem<Wry>) -> Result<(), 
     })?;
     let _ = menu.set_text("메모 저장 및 설치 중…");
     install(app, update, bytes).await
+}
+
+#[cfg(target_os = "macos")]
+async fn confirm_update(_app: &AppHandle, message: String) -> Result<bool, &'static str> {
+    use objc2_core_foundation::{
+        kCFUserNotificationCancelResponse, kCFUserNotificationDefaultResponse,
+        kCFUserNotificationNoteAlertLevel, CFBundle, CFString, CFUserNotification,
+    };
+    const FAILED: &str = "업데이트 안내를 표시하지 못했어요.";
+
+    // Tauri's macOS dialog uses this same blocking API but omits the icon URL.
+    tauri::async_runtime::spawn_blocking(move || {
+        let icon = CFBundle::main_bundle().and_then(|bundle| {
+            let file = bundle
+                .value_for_info_dictionary_key(Some(&CFString::from_str("CFBundleIconFile")))?;
+            bundle.resource_url(Some(file.downcast_ref::<CFString>()?), None, None)
+        });
+        let mut response = kCFUserNotificationCancelResponse;
+        // SAFETY: Only optional fields are null. All strings, the icon and the
+        // writable response remain valid until the synchronous call returns.
+        let status = unsafe {
+            CFUserNotification::display_alert(
+                0.0,
+                kCFUserNotificationNoteAlertLevel,
+                icon.as_deref(),
+                None,
+                None,
+                Some(&CFString::from_str(TITLE)),
+                Some(&CFString::from_str(&message)),
+                Some(&CFString::from_str(UPDATE_NOW)),
+                Some(&CFString::from_str(LATER)),
+                None,
+                &mut response,
+            )
+        };
+        if status != 0 {
+            return Err(FAILED);
+        }
+        Ok(response == kCFUserNotificationDefaultResponse)
+    })
+    .await
+    .map_err(|_| FAILED)?
+}
+
+#[cfg(not(target_os = "macos"))]
+async fn confirm_update(app: &AppHandle, message: String) -> Result<bool, &'static str> {
+    use tauri_plugin_dialog::MessageDialogButtons;
+    let (answer, response) = tokio::sync::oneshot::channel();
+    app.dialog()
+        .message(message)
+        .title(TITLE)
+        .buttons(MessageDialogButtons::OkCancelCustom(
+            UPDATE_NOW.into(),
+            LATER.into(),
+        ))
+        .show(move |ok| {
+            let _ = answer.send(ok);
+        });
+    Ok(response.await.unwrap_or(false))
 }
 
 async fn install(app: &AppHandle, update: Update, bytes: Vec<u8>) -> Result<(), &'static str> {

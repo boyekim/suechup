@@ -6,6 +6,26 @@ import { IndexedDbStorage } from '../src/storage/indexed-db';
 import { paneIds } from '../src/types';
 
 describe('persistent note storage', () => {
+  it('upgrades v1 without reseeding notes and persists colors separately from text', async () => {
+    const name = 'color-upgrade-' + crypto.randomUUID();
+    const original = { id: 'notes', text: '기존 내용', updatedAt: '2026-12-01' };
+    await new Promise<void>((resolve, reject) => {
+      const request = indexedDB.open(name, 1);
+      request.onupgradeneeded = () => request.result.createObjectStore('documents', { keyPath: 'id' }).put(original);
+      request.onsuccess = () => { request.result.close(); resolve(); };
+      request.onerror = () => reject(request.error);
+    });
+    const first = new IndexedDbStorage(name);
+    expect(await first.loadColor('notes')).toBeNull();
+    await first.saveColor('notes', '#6AFFF6');
+    await first.saveColor('inbox', '#000000');
+    await first.save([{ id: 'inbox', text: '기록' }]);
+    const reopened = new IndexedDbStorage(name);
+    expect(await reopened.load('notes', '안내')).toEqual(original);
+    expect((await reopened.load('todo', '안내')).text).toBe('');
+    expect(await Promise.all(paneIds.map(id => reopened.loadColor(id)))).toEqual(['#000000', '#6AFFF6', null]);
+  });
+
   it('creates editable guides once and keeps the original date, edits and empty notes', async () => {
     const name = 'first-run-' + crypto.randomUUID();
     const first = new IndexedDbStorage(name);

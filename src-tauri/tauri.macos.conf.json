@@ -1,0 +1,12 @@
+{
+  "build": {
+    "beforeBundleCommand": "sh src-tauri/dock-tile/build.sh"
+  },
+  "bundle": {
+    "macOS": {
+      "files": {
+        "PlugIns/SuechupDockTile.docktileplugin": "target/SuechupDockTile.docktileplugin"
+      }
+    }
+  }
+}

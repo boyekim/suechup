@@ -7,6 +7,8 @@ mod uninstall;
 mod updates;
 
 use database::{Database, Document, Geometry};
+#[cfg(target_os = "macos")]
+use objc2_app_kit::{NSWindow, NSWindowCollectionBehavior};
 use std::{collections::HashSet, sync::Mutex};
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, State, WebviewWindow};
 
@@ -96,10 +98,51 @@ async fn window_pinned(window: WebviewWindow, state: State<'_, AppData>) -> Resu
     state.access(|db| db.pinned(window.label()))
 }
 
+#[tauri::command]
+async fn window_color(
+    window: WebviewWindow,
+    state: State<'_, AppData>,
+) -> Result<Option<String>, String> {
+    state.access(|db| db.color(window.label()))
+}
+
+// Match the backing window while the editor loads or resizes.
+fn apply_window_color(window: &WebviewWindow, color: &str) {
+    if let Ok(background) = color.parse() {
+        let _ = window.set_background_color(Some(background));
+    }
+}
+
+#[tauri::command]
+async fn set_window_color(
+    window: WebviewWindow,
+    state: State<'_, AppData>,
+    color: String,
+) -> Result<(), String> {
+    state.access(|db| db.set_color(window.label(), &color))?;
+    apply_window_color(&window, &color);
+    Ok(())
+}
+
+#[cfg(target_os = "macos")]
+fn space_behavior(
+    mut behavior: NSWindowCollectionBehavior,
+    pinned: bool,
+) -> NSWindowCollectionBehavior {
+    // AppKit treats these two Space policies as mutually exclusive.
+    behavior.set(NSWindowCollectionBehavior::CanJoinAllSpaces, pinned);
+    behavior.set(NSWindowCollectionBehavior::MoveToActiveSpace, !pinned);
+    behavior
+}
+
 fn apply_window_pin(window: &WebviewWindow, pinned: bool) -> tauri::Result<()> {
     window.set_always_on_top(pinned)?;
     #[cfg(target_os = "macos")]
-    window.set_visible_on_all_workspaces(pinned)?;
+    window.with_webview(move |webview| {
+        // SAFETY: Tauri keeps the NSWindow alive on the main thread for this callback.
+        let native = unsafe { &*webview.ns_window().cast::<NSWindow>() };
+        native.setCollectionBehavior(space_behavior(native.collectionBehavior(), pinned));
+    })?;
     Ok(())
 }
 
@@ -169,6 +212,32 @@ fn request_quit(app: &AppHandle) {
 }
 
 #[cfg(target_os = "macos")]
+fn set_dock_icon() {
+    use objc2::{AnyThread, MainThreadMarker};
+    use objc2_app_kit::{NSApplication, NSAutoresizingMaskOptions, NSImage, NSImageView};
+    use objc2_foundation::NSData;
+
+    // macOS 26 adds a glass background to the bundle icon. Draw the original
+    // transparent artwork directly in the running app's Dock tile.
+    if !objc2::available!(macos = 26.0) {
+        return;
+    }
+    let mtm = MainThreadMarker::new().expect("Tauri main thread");
+    let data = NSData::with_bytes(include_bytes!("../icons/icon.png"));
+    let Some(image) = NSImage::initWithData(NSImage::alloc(), &data) else {
+        return;
+    };
+    let tile = NSApplication::sharedApplication(mtm).dockTile();
+    let view = NSImageView::imageViewWithImage(&image, mtm);
+    view.setFrameSize(tile.size());
+    view.setAutoresizingMask(
+        NSAutoresizingMaskOptions::ViewWidthSizable | NSAutoresizingMaskOptions::ViewHeightSizable,
+    );
+    tile.setContentView(Some(&view));
+    tile.display();
+}
+
+#[cfg(target_os = "macos")]
 fn menu_bar_icon(retina: bool) -> Result<tray_icon::Icon, tray_icon::BadIcon> {
     // Tauri's Image drops PNG density. Keep both templates at 18 points.
     let (image, scale) = if retina {
@@ -213,6 +282,8 @@ pub fn run() {
             transfer_line,
             remember_window,
             window_pinned,
+            window_color,
+            set_window_color,
             toggle_window_pin,
             window_ready,
             acknowledge_quit,
@@ -270,6 +341,9 @@ pub fn run() {
                         ))?;
                     }
                     apply_window_pin(&window, database.pinned(label)?)?;
+                    if let Ok(Some(color)) = database.color(label) {
+                        apply_window_color(&window, &color);
+                    }
                 }
             }
             app.manage(AppData(Mutex::new(Some(database))));
@@ -326,6 +400,7 @@ pub fn run() {
                 .build(app)?;
             #[cfg(target_os = "macos")]
             {
+                set_dock_icon();
                 let retina = monitors.iter().any(|screen| screen.scale_factor() > 1.0);
                 let icon = menu_bar_icon(retina)?;
                 _tray.with_inner_tray_icon(move |inner| inner.set_icon_templated(Some(icon)))??;
@@ -391,4 +466,20 @@ pub fn run() {
         tauri::RunEvent::Reopen { .. } => show_all(app),
         _ => {}
     });
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod tests {
+    use super::{space_behavior, NSWindowCollectionBehavior as Behavior};
+
+    #[test]
+    fn pinning_and_unpinning_switch_space_policy_without_changing_other_flags() {
+        let other = Behavior::FullScreenAuxiliary | Behavior::IgnoresCycle;
+        let unpinned = space_behavior(other, false);
+        assert_eq!(unpinned, other | Behavior::MoveToActiveSpace);
+        let pinned = space_behavior(unpinned, true);
+        assert_eq!(pinned, other | Behavior::CanJoinAllSpaces);
+        assert_eq!(space_behavior(pinned, false), unpinned);
+        assert_eq!(space_behavior(other, true), pinned);
+    }
 }

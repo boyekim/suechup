@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- Keep the interior opaque for macOS 26. The Dock uses the transparent icon.png. -->
+  <defs>
+    <clipPath id="tile">
+      <rect x="100" y="100" width="824" height="824" rx="185"/>
+    </clipPath>
+  </defs>
+  <g clip-path="url(#tile)">
+    <rect width="1024" height="1024" fill="#fffdf9"/>
+    <rect width="496" height="410" rx="50" fill="#dff1aa"/>
+    <rect y="442" width="496" height="582" rx="50" fill="#ffeca9"/>
+    <rect x="528" width="496" height="1024" fill="#f8cdda"/>
+  </g>
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M231 323L366 189M261 189H366V296" stroke="#46572e" stroke-width="40"/>
+    <path d="M198 634H400M198 727H324" stroke="#76591f" stroke-width="44"/>
+    <path d="M631 518L696 586L823 436" stroke="#613949" stroke-width="46"/>
+  </g>
+</svg>

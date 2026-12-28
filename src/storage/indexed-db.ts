@@ -1,6 +1,7 @@
 import type { NoteDocument, NoteStorage, PaneId } from '../types';
 
 const STORE = 'documents';
+const COLORS = 'colors';
 
 export class IndexedDbStorage implements NoteStorage {
   private database?: Promise<IDBDatabase>;
@@ -11,11 +12,12 @@ export class IndexedDbStorage implements NoteStorage {
 
   private open(): Promise<IDBDatabase> {
     return this.database ??= new Promise((resolve, reject) => {
-      const request = indexedDB.open(this.name, 1);
+      const request = indexedDB.open(this.name, 2);
       this.firstRun = false;
       request.onupgradeneeded = event => {
         this.firstRun = event.oldVersion === 0;
-        request.result.createObjectStore(STORE, { keyPath: 'id' });
+        if (this.firstRun) request.result.createObjectStore(STORE, { keyPath: 'id' });
+        request.result.createObjectStore(COLORS);
       };
       request.onsuccess = () => {
         const database = request.result;
@@ -31,6 +33,29 @@ export class IndexedDbStorage implements NoteStorage {
     const next = this.tail.then(operation);
     this.tail = next.then(() => undefined, () => undefined);
     return next;
+  }
+
+  loadColor(id: PaneId): Promise<string | null> {
+    return this.enqueue(async () => {
+      const database = await this.open();
+      return new Promise<string | null>((resolve, reject) => {
+        const request = database.transaction(COLORS).objectStore(COLORS).get(id);
+        request.onsuccess = () => resolve(request.result ?? null);
+        request.onerror = () => reject(request.error);
+      });
+    });
+  }
+
+  saveColor(id: PaneId, color: string): Promise<void> {
+    return this.enqueue(async () => {
+      const database = await this.open();
+      return new Promise<void>((resolve, reject) => {
+        const transaction = database.transaction(COLORS, 'readwrite');
+        transaction.objectStore(COLORS).put(color, id);
+        transaction.oncomplete = () => resolve();
+        transaction.onabort = () => reject(transaction.error);
+      });
+    });
   }
 
   load(id: PaneId, initialText: string): Promise<NoteDocument> {
